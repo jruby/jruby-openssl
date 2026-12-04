@@ -1,6 +1,6 @@
 module JOpenSSL
   VERSION = '0.16.4.dev'
-  BOUNCY_CASTLE_VERSION = '1.86'
+  BOUNCY_CASTLE_VERSION = '1.87'
 end
 
 Object.class_eval do
