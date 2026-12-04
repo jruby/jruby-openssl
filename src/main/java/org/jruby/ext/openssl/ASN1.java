@@ -2387,9 +2387,13 @@ public class ASN1 {
             final int tagNo = getTag(context);
             final boolean isIndefiniteLength = isInfiniteLength();
 
+            if ( isExplicitTagging() && defaultTag().isNil() ) {
+                throw newASN1Error(context.runtime, "explicit tagging of unknown tag");
+            }
+
             if ( isIndefiniteLength ) {
-                if ( isExplicitTagging() && ( isSequence() || isSet() || tagNo == SEQUENCE || tagNo == SET ) ) {
-                    final int innerTag = isSequence() ? SEQUENCE : ( isSet() ? SET : tagNo );
+                if ( isExplicitTagging() ) {
+                    final int innerTag = RubyNumeric.fix2int(defaultTag());
                     final ByteArrayOutputStream out = new ByteArrayOutputStream(64);
                     writeDERIdentifier(tagNo, getTagClass(context) | BERTags.CONSTRUCTED, out);
                     out.write(0x80);
