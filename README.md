@@ -31,6 +31,30 @@ For older versions of the gem compatibility wasn't reported:
 | ~>0.14.x      | 9.1.x-9.4.x  |  Java 8-21 |    1.71-1.74 |
 | ~>0.15.x      | 9.2.x-10.0.x |  Java 8-25 |    1.78-1.83 |
 | ~>0.16.x      | 9.3.x-10.1.x |  Java 8-25 |    1.83-1.86 |
+| ~>0.19.x      | 9.2.x-10.1.x |  Java 8-25 |    1.80-1.87 |
+
+### Bouncy Castle 1.87
+
+Upgrading Bouncy Castle libraries to `1.87` resolves several security issues (including 
+unbounded PKCS#12 MAC iteration counts, quadratic `X500Name` comparison and stricter 
+RFC 3161 timestamp validation), and introduces a few behavioral changes to be aware of:
+
+- **Stricter RFC 3161 timestamp validation (`OpenSSL::Timestamp`):**
+  - `OpenSSL::Timestamp::Response.new` rejects tokens whose CMS `signing-time` attribute disagrees 
+     with `TSTInfo.genTime` (beyond token `accuracy` + 1 minute). 
+     Tokens generated on BC `1.87` align `signing-time` with `genTime` automatically, previously 
+     persisted tokens created on BC `<= 1.86` (with a custom `factory.gen_time`) will require: 
+     `-J-Dorg.bouncycastle.tsp.allow_inconsistent_signing_time=true`
+  - `OpenSSL::Timestamp::Response#verify` rejects `MD5` message imprints by default. 
+     If you must verify MD5 timestamps, override the allowed digest list via: 
+     `-J-Dorg.bouncycastle.tsp.allowed_imprint_algorithms=MD5,SHA-1,SHA-256,SHA-384,SHA-512`
+- **Bounded legacy PBE / PKCS#12 MAC iteration counts (`OpenSSL::PKCS12`):**
+  Classic PKCS#12 MAC and PBES1 PBE derivation now honor `org.bouncycastle.pbe.max_iteration_count` (default `10000000`, matching PBKDF2).
+- **Stricter ASN.1, date, and Base64 decoding:**
+  `UTCTime` and `GeneralizedTime` now reject impossible calendar dates (such as Feb 30) unless: 
+  `-J-Dorg.bouncycastle.asn1.allow_non_der_time=true` is set; 
+   ASN.1 `SEQUENCE` decoders reject duplicate/out-of-order optional fields and trailing elements; 
+   and `Base64` decoding rejects truncated 1-byte trailing blocks in malformed PEM inputs.
 
 ## Security
 

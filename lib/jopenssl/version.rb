@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 module JOpenSSL
   VERSION = '0.19.6.dev'
-  BOUNCY_CASTLE_VERSION = '1.86'
+  BOUNCY_CASTLE_VERSION = '1.87'
 
   # @private
-  BOUNCY_CASTLE_PATCH_VERSIONS = {
-    'bctls-jdk18on' => "#{BOUNCY_CASTLE_VERSION}.1"
-  }.freeze
+  BOUNCY_CASTLE_PATCH_VERSIONS = {}.freeze
   private_constant :BOUNCY_CASTLE_PATCH_VERSIONS
 
   # @private
