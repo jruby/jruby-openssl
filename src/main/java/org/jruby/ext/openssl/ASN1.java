@@ -1876,16 +1876,11 @@ public class ASN1 {
             return out.toByteArray();
         }
 
-        // swaps the identifier octet(s) of an encoding for tag + tagClass (keeps the CONSTRUCTED bit)
+        // swaps the identifier octet of a universal encoding for tag + tagClass (keeps the CONSTRUCTED bit)
         final byte[] replaceIdentifier(final byte[] encoded, final int tag, final int tagClass) {
-            int idLen = 1;
-            if ((encoded[0] & 0x1f) == 0x1f) { // high-tag-number form
-                while ((encoded[idLen] & 0x80) != 0) idLen++;
-                idLen++;
-            }
             final ByteArrayOutputStream out = new ByteArrayOutputStream(encoded.length + 4);
             writeDERIdentifier(tag, tagClass | (encoded[0] & BERTags.CONSTRUCTED), out);
-            out.write(encoded, idLen, encoded.length - idLen);
+            out.write(encoded, 1, encoded.length - 1);
             return out.toByteArray();
         }
 

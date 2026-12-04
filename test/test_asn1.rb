@@ -1418,6 +1418,17 @@ dPMQD5JX6g5HKnHFg2mZtoXQrWmJSn7p8GJK8yNTopEErA==
     assert_equal "\xA3\x80\x03\x02\x00a\x00\x00".b, cons.to_der
   end
 
+  def test_indefinite_length_explicit_tagging
+    seq = OpenSSL::ASN1::Sequence.new([OpenSSL::ASN1::Integer.new(1)], 32, :EXPLICIT)
+    seq.indefinite_length = true
+    assert_equal "\xBF\x20\x80\x30\x80\x02\x01\x01\x00\x00\x00\x00".b, seq.to_der
+    assert_equal seq.to_der, OpenSSL::ASN1.decode(seq.to_der).to_der
+
+    set = OpenSSL::ASN1::Set.new([OpenSSL::ASN1::Integer.new(1), OpenSSL::ASN1::EndOfContent.new], 1, :EXPLICIT, :PRIVATE)
+    set.indefinite_length = true
+    assert_equal "\xE1\x80\x31\x80\x02\x01\x01\x00\x00\x00\x00".b, set.to_der
+  end
+
   def test_universal_asn1_data_constructed_bit
     seq_data = OpenSSL::ASN1::ASN1Data.new([OpenSSL::ASN1::Integer.new(1)], 16, :UNIVERSAL)
     assert_equal "\x30\x03\x02\x01\x01".b, seq_data.to_der
