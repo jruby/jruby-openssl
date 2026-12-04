@@ -82,6 +82,30 @@ Under JRuby you pass them as `-J-D...` flags, e.g. `JRUBY_OPTS='-J-Djruby.openss
 | `jruby.openssl.ssl.error_wait_nonblock.backtrace` | falls back to `jruby.errno.backtrace` (which defaults to `false`) | Whether `SSLErrorWaitReadable` / `SSLErrorWaitWritable` carry backtraces.                                |
 | `jruby.openssl.x509.lookup.cache` | disabled | Caching for X.509 lookup results. `true` turns on a soft cache; an integer such as `8` gives a bounded strong/soft cache of that size, unset or `false` disables it. |
 
+### Bouncy Castle / JSSE compatibility properties
+
+The underlying Bouncy Castle and BCJSSE providers also honor Java system properties (`-J-D...`) that can be used to adjust strictness, security limits, or legacy interoperability:
+
+| Property | Default | Effect |
+|----------|---------|--------|
+| `jdk.tls.namedGroups` | includes `X25519MLKEM768` (BC 1.87+) | Comma-separated list of TLS named groups to offer (e.g. `x25519,secp256r1,secp384r1,secp521r1` to omit hybrid PQC groups). |
+| `org.bouncycastle.jsse.client.earlyKeyShares` | hybrid + classical share (BC 1.87+) | Comma-separated named groups for which a TLS 1.3 client sends key shares in its first `ClientHello` (e.g. `x25519` to keep `ClientHello` compact). |
+| `org.bouncycastle.jsse.hostname_check_cn_fallback` | `false` | When `true`, allows BCJSSE hostname verification to fall back to subject `CN` when a server certificate has no SAN `dNSName` entries. |
+| `org.bouncycastle.jsse.useNamedGroupsOrder` | `false` | When `true`, BCJSSE TLS 1.3 servers prefer their own named-group order over the client's. |
+| `org.bouncycastle.tsp.allow_inconsistent_signing_time` | `false` | When `true`, `OpenSSL::Timestamp::Response.new` accepts tokens whose CMS `signing-time` attribute disagrees with `TSTInfo.genTime` (BC 1.87+). |
+| `org.bouncycastle.tsp.allowed_imprint_algorithms` | `TSPAlgorithms.ALLOWED` (no `MD5`) | Comma-separated digest names or OIDs accepted for RFC 3161 message imprints in `OpenSSL::Timestamp::Response#verify` (BC 1.87+). |
+| `org.bouncycastle.pbe.max_iteration_count` | `10000000` | Maximum PBE / PBKDF2 / PKCS#12 MAC iteration count accepted on read (applies to legacy PBES1 and PKCS#12 PBE as well in BC 1.87+). |
+| `org.bouncycastle.pbe.max_scrypt_memory` | `1073741824` (1 GiB) | Maximum scrypt working memory (in bytes) allowed when decrypting PBES2-protected PKCS#8 / PEM private keys. |
+| `org.bouncycastle.asn1.allow_non_der_time` | unset (lenient write / strict read) | Set `true` to accept impossible calendar dates (e.g. Feb 30) in `UTCTime` / `GeneralizedTime` on read (BC 1.87+); set `false` to enforce strict DER on write. |
+| `org.bouncycastle.asn1.allow_zoneless_utctime` | `false` | When `true`, allows parsing zone-less 12-digit `UTCTime` values (`YYMMDDHHMMSS`) as GMT (rejected by default since BC 1.85). |
+| `org.bouncycastle.asn1.allow_wrong_oid_enc` | `false` | When `true`, allows reading non-canonical / malformed ASN.1 `OBJECT IDENTIFIER` encodings. |
+| `org.bouncycastle.asn1.max_cons_depth` | `64` | Maximum nesting depth of constructed ASN.1 objects accepted during decoding. |
+| `org.bouncycastle.x509.allow_empty_issuer_cert` | `false` | When `true`, allows parsing X.509 certificates with an empty issuer DN. |
+| `org.bouncycastle.x509.allow_lenient_rfc822_name` | `false` | When `true`, restores lenient `rfc822Name` parsing during X.509 name-constraint checks. |
+| `org.bouncycastle.rsa.max_size` / `dh.max_size` / `dsa.max_size` | `16384` | Maximum key/prime size in bits accepted when importing RSA, DH, or DSA keys (`org.bouncycastle.{rsa,dh,dsa}.max_size`). |
+| `org.bouncycastle.pkcs1.strict_digestinfo` | `false` | When `true`, rejects RSA PKCS#1 v1.5 signatures whose `DigestInfo` omits the RFC 8017 `NULL` parameter. |
+| `org.bouncycastle.gcm.allow_short_tags` | `false` | When `true`, allows AES-GCM `GCMParameters` tag lengths down to 32 bits (4 octets) instead of requiring 96-128 bits. |
+
 ### Environment variables
 
 | Variable | Default | Effect                                                                                                                                                                       |
