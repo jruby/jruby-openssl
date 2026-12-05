@@ -1587,7 +1587,8 @@ Ob8VZRzI9neWagqNdwvYkQsEjgfbKbYK7p2CNTUQ
 
   def test_auto_chain_with_circular_cert_store
     now = Time.now
-    ca_exts = [["basicConstraints", "CA:TRUE", true], ["keyUsage", "cRLSign,keyCertSign", true]]
+    # BCJSSE enforces KeyUsage on server leaf credentials (cert_a is both CA and server leaf)
+    ca_exts = [["basicConstraints", "CA:TRUE", true], ["keyUsage", "digitalSignature,keyEncipherment,cRLSign,keyCertSign", true]]
     key_a = OpenSSL::PKey::RSA.new(2048)
     key_b = OpenSSL::PKey::RSA.new(2048)
     dn_a = OpenSSL::X509::Name.parse("/CN=Cross-CA-A")
