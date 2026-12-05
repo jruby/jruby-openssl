@@ -2393,7 +2393,7 @@ public class ASN1 {
                     final ByteArrayOutputStream out = new ByteArrayOutputStream(64);
                     writeDERIdentifier(tagNo, getTagClass(context) | BERTags.CONSTRUCTED, out);
                     out.write(0x80);
-                    out.write(toDERInternal(context, innerTag, BERTags.UNIVERSAL, true, true, value(context)));
+                    out.write(toDERInternal(context, innerTag, ASN1Shim.TAG_UNIVERSAL, true, true, value(context)));
                     out.write(0x00); out.write(0x00);
                     return out.toByteArray();
                 }
