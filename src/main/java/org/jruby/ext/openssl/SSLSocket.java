@@ -358,11 +358,16 @@ public class SSLSocket extends RubyObject {
             final RaiseException verifyError = tryExtractVerifyError(context.runtime, e);
             throw verifyError != null ? verifyError : newSSLErrorFromHandshake(context.runtime, e);
         }
-        catch (IOException e) {
+        catch (SSLException e) {
             LOG.debug(context.runtime, "connectImpl", e);
             forceClose();
             final RaiseException verifyError = tryExtractVerifyError(context.runtime, e);
             throw verifyError != null ? verifyError : newSSLError(context.runtime, e);
+        }
+        catch (IOException e) { // e.g. connection reset (Errno::ECONNRESET as in MRI)
+            LOG.debug(context.runtime, "connectImpl", e);
+            forceClose();
+            throw newError(context.runtime::newIOErrorFromException, e);
         }
         catch (NotYetConnectedException e) {
             throw newErrnoEPIPEError(context.runtime, "SSL_connect");
@@ -461,10 +466,14 @@ public class SSLSocket extends RubyObject {
             final RaiseException verifyError = tryExtractVerifyError(context.runtime, e);
             throw verifyError != null ? verifyError : newSSLErrorFromHandshake(context.runtime, e);
         }
-        catch (IOException e) {
+        catch (SSLException e) {
             LOG.debugStack(context.runtime, null, e);
             final RaiseException verifyError = tryExtractVerifyError(context.runtime, e);
             throw verifyError != null ? verifyError : newSSLError(context.runtime, e);
+        }
+        catch (IOException e) { // e.g. connection reset (Errno::ECONNRESET as in MRI)
+            LOG.debugStack(context.runtime, null, e);
+            throw newError(context.runtime::newIOErrorFromException, e);
         }
         catch (RaiseException e) {
             throw e;
