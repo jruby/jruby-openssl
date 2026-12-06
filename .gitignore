@@ -10,3 +10,6 @@ lib/org
 vendor
 !test/vendor
 .polyglot.Mavenfile
+
+.agents/
+.security-audit/
