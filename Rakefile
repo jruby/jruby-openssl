@@ -183,7 +183,8 @@ end
 
 def push_gem(target_key)
   target = GEM_PUSH_TARGETS.fetch(target_key) { abort "unknown push target: #{target_key}" }
-  gem_file = release_gem_path
+  version = ENV['VERSION'] || parsed_version
+  gem_file = release_gem_path(version)
   abort "missing #{gem_file} - run `rake release` first" unless File.exist?(gem_file)
 
   require 'rubygems/package'
