@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 module JOpenSSL
-  VERSION = '0.19.6'
+  VERSION = '0.19.7.dev'
   BOUNCY_CASTLE_VERSION = '1.87'
 
   # @private
