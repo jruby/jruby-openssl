@@ -1,3 +1,14 @@
+## 0.19.6
+
+Bouncy Castle upgrade, circular SSL certificate chain loop prevention, ASN.1 and 
+key-handling fixes.
+
+- [deps] upgrade BC to version 1.87
+- [fix] high tag numbers when re-tagging ASN.1 encodings
+- [fix] avoid circular certificate chains in SSL KeyManager
+- [fix] ignore aux in `X509AuxCertificate` equality
+- [fix] copy key bytes in `SimpleSecretKey#getEncoded`
+
 ## 0.19.5
 
 TLS handshake error reporting and shutdown alert fix, OCSP request improvements,
