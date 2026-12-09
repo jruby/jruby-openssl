@@ -870,6 +870,32 @@ class TestX509Store < TestCase
     assert_equal 1, ctx.error_depth
   end
 
+  # self-issued (same subject and issuer name) yet signed by another key, e.g. a CA key rollover link cert
+  def test_verify_self_issued_cert_signed_by_other_key
+    now = Time.now
+    ca_exts = [["basicConstraints","CA:TRUE",true],["keyUsage","keyCertSign,cRLSign",true],
+               ["subjectKeyIdentifier","hash",false],["authorityKeyIdentifier","keyid:always",false]]
+    dn = OpenSSL::X509::Name.parse("/CN=Rollover-CA")
+    old_key = OpenSSL::PKey::RSA.new(2048)
+    old_cert = issue_cert(dn, old_key, 1, ca_exts, nil, nil, not_before: now, not_after: now + 3600)
+    link_cert = issue_cert(dn, OpenSSL::PKey::RSA.new(2048), 2, ca_exts, old_cert, old_key,
+                           not_before: now, not_after: now + 3600)
+
+    # not self-signed: chain continues to the actual issuer
+    store = OpenSSL::X509::Store.new
+    store.add_cert(old_cert)
+    ctx = OpenSSL::X509::StoreContext.new(store, link_cert)
+    assert_equal true, ctx.verify, ctx.error_string
+    assert_equal [2, 1], ctx.chain.map { |c| c.serial.to_i }
+
+    # not a trust anchor on its own
+    store = OpenSSL::X509::Store.new
+    store.add_cert(link_cert)
+    ctx = OpenSSL::X509::StoreContext.new(store, link_cert)
+    assert_equal false, ctx.verify
+    assert_equal OpenSSL::X509::V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY, ctx.error
+  end
+
   def test_verify_path_length_constraint
     now = Time.now
     ca0_exts = [["basicConstraints","CA:TRUE,pathlen:0",true],["keyUsage","cRLSign,keyCertSign",true]]

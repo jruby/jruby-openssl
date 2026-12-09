@@ -1617,6 +1617,37 @@ Ob8VZRzI9neWagqNdwvYkQsEjgfbKbYK7p2CNTUQ
     end
   end
 
+  def test_add_certificate_without_chain_uses_extra_chain_cert
+    now = Time.now
+    int_key = OpenSSL::PKey::RSA.new(2048)
+    int_cert = issue_cert(
+      OpenSSL::X509::Name.parse("/CN=Intermediate"), int_key, 10,
+      [["basicConstraints","CA:TRUE",true],["keyUsage","cRLSign,keyCertSign",true]],
+      @ca_cert, @ca_key, not_before: now, not_after: now + 3600)
+    leaf_key = OpenSSL::PKey::RSA.new(2048)
+    leaf_cert = issue_cert(
+      OpenSSL::X509::Name.parse("/CN=Leaf"), leaf_key, 11,
+      [["keyUsage","keyEncipherment,digitalSignature",true]],
+      int_cert, int_key, not_before: now, not_after: now + 1800)
+
+    ctx_proc = Proc.new do |ctx|
+      ctx.cert = ctx.key = nil
+      ctx.add_certificate(leaf_cert, leaf_key)
+      ctx.extra_chain_cert = [int_cert]
+    end
+
+    start_server(OpenSSL::SSL::VERIFY_NONE, true, ctx_proc: ctx_proc) do |server, port|
+      cctx = OpenSSL::SSL::SSLContext.new
+      cctx.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      server_connect(port, cctx) do |ssl|
+        assert_equal [leaf_cert, int_cert].map(&:subject).map(&:to_s),
+                     ssl.peer_cert_chain.map(&:subject).map(&:to_s)
+        ssl.puts "hello"
+        assert_equal "hello\n", ssl.gets
+      end
+    end
+  end
+
   def test_auto_chain_with_circular_cert_store
     now = Time.now
     # BCJSSE enforces KeyUsage on server leaf credentials (cert_a is both CA and server leaf)
