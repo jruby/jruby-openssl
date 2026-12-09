@@ -361,19 +361,6 @@ public abstract class X509Utils {
         return V_OK;
     }
 
-    /*
-     * v3_purp.c: int X509_check_issued(X509 *issuer, X509 *subject)
-     */
-    static int checkIfIssuedBy(final X509AuxCertificate issuer,
-        final X509AuxCertificate subject) throws IOException {
-
-        int ret = likelyIssued(issuer, subject);
-        if ( ret != V_OK ) {
-            return ret;
-        }
-        return signingAllowed(issuer, subject);
-    }
-
     public static final String OPENSSLDIR;
 
     public static final String X509_CERT_AREA;
