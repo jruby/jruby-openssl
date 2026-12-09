@@ -783,6 +783,7 @@ public class StoreContext {
         boolean may_alternate = false;
         int trust = X509_TRUST_UNTRUSTED;
         int alt_untrusted = 0;
+        boolean circular = false;
         int depth;
         int ok;
 
@@ -903,6 +904,7 @@ public class StoreContext {
                         search &= ~S_DOALTERNATE;
                         for (; num > i; --num) chain.remove(chain.size() - 1); // pop
                         num_untrusted = num;
+                        circular = false;
                     }
 
                     /*
@@ -917,6 +919,7 @@ public class StoreContext {
                             xtmp = certs != null ? get0_best_issuer_sk(false, true, certs, x) : null;
                         }
                         if (xtmp == null) {
+                            circular = true; // C ends up with CERT_CHAIN_TOO_LONG
                             ok = 0;
                         } else {
                             chain.add(x = xtmp);
@@ -1051,7 +1054,7 @@ public class StoreContext {
             case X509_TRUST_UNTRUSTED:
             default:
                 num = chain.size();
-                if (num > depth) {
+                if (num > depth || circular) {
                     return verify_cb_cert(null, num - 1, V_ERR_CERT_CHAIN_TOO_LONG);
                 }
                 if (ss && num == 1) {

@@ -870,6 +870,28 @@ class TestX509Store < TestCase
     assert_equal 1, ctx.error_depth
   end
 
+  def test_verify_with_circular_cert_store
+    now = Time.now
+    ca_exts = [["basicConstraints","CA:TRUE",true],["keyUsage","keyCertSign,cRLSign",true]]
+    key_a = OpenSSL::PKey::RSA.new(2048)
+    key_b = OpenSSL::PKey::RSA.new(2048)
+    stub_b = OpenSSL::X509::Certificate.new
+    stub_b.subject = OpenSSL::X509::Name.parse("/CN=Cross-CA-B")
+    # A issued by B, B issued by A
+    cert_a = issue_cert(OpenSSL::X509::Name.parse("/CN=Cross-CA-A"), key_a, 20, ca_exts, stub_b, key_b,
+                        not_before: now, not_after: now + 3600)
+    cert_b = issue_cert(stub_b.subject, key_b, 21, ca_exts, cert_a, key_a, not_before: now, not_after: now + 3600)
+    leaf = issue_cert(OpenSSL::X509::Name.parse("/CN=Leaf"), OpenSSL::PKey::RSA.new(2048), 22,
+                      [["keyUsage","digitalSignature",true]], cert_a, key_a, not_before: now, not_after: now + 1800)
+
+    store = OpenSSL::X509::Store.new
+    store.add_cert(cert_a)
+    store.add_cert(cert_b)
+    ctx = OpenSSL::X509::StoreContext.new(store, leaf)
+    assert_equal false, ctx.verify
+    assert_equal OpenSSL::X509::V_ERR_CERT_CHAIN_TOO_LONG, ctx.error
+  end
+
   # self-issued (same subject and issuer name) yet signed by another key, e.g. a CA key rollover link cert
   def test_verify_self_issued_cert_signed_by_other_key
     now = Time.now
