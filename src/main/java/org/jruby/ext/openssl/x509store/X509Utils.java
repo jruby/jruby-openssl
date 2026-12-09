@@ -743,7 +743,7 @@ public abstract class X509Utils {
     public static final int XKU_SSL_CLIENT=0x2;
     public static final int XKU_SMIME=0x4;
     public static final int XKU_CODE_SIGN=0x8;
-    public static final int XKU_SGC=0x8;
+    public static final int XKU_SGC=0x10;
     public static final int XKU_OCSP_SIGN=0x20;
     public static final int XKU_TIMESTAMP=0x40;
     public static final int XKU_DVCS=0x80;

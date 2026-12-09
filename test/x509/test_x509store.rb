@@ -762,6 +762,12 @@ class TestX509Store < TestCase
     assert_equal 69, x::V_ERR_INVALID_CALL
     assert_equal 70, x::V_ERR_STORE_LOOKUP
     assert_equal 79, x::V_ERR_INVALID_CA
+    assert_equal 56, x::V_ERR_SUITE_B_INVALID_VERSION
+    assert_equal 61, x::V_ERR_SUITE_B_CANNOT_SIGN_P_384_WITH_P_256
+    assert_equal 65, x::V_ERR_DANE_NO_MATCH
+    assert_equal 71, x::V_ERR_NO_VALID_SCTS
+    assert_equal 72, x::V_ERR_PROXY_SUBJECT_NAME_VIOLATION
+    assert_equal 75, x::V_ERR_OCSP_CERT_UNKNOWN
   end
 
   def test_v_flag_constants
