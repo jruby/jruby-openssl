@@ -405,7 +405,9 @@ public class SSLContext extends RubyObject {
         value = getInstanceVariable("@extra_chain_cert");
         final List<X509AuxCertificate> extraChainCert;
         if ( value != null && ! value.isNil() ) {
-            extraChainCert = convertToAuxCerts(context, value);
+            final List<X509AuxCertificate> certs = convertToAuxCerts(context, value);
+            // c: an empty extra_chain_cert leaves SSL_CTX extra_certs NULL (auto-chain from cert store)
+            extraChainCert = certs.isEmpty() ? null : certs;
         }
         else {
             extraChainCert = null;
