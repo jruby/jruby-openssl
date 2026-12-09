@@ -846,6 +846,30 @@ class TestX509Store < TestCase
     assert_equal OpenSSL::X509::V_ERR_CERT_SIGNATURE_FAILURE, store3.error
   end
 
+  def test_verify_untrusted_intermediate_without_key_cert_sign
+    now = Time.now
+    ca_exts = [["basicConstraints","CA:TRUE",true],["keyUsage","cRLSign,keyCertSign",true]]
+    root_key = OpenSSL::PKey::RSA.new(2048)
+    root_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=Root"), root_key, 1, ca_exts, nil, nil,
+                           not_before: now, not_after: now + 3600)
+    inter_key = OpenSSL::PKey::RSA.new(2048)
+    inter_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=Intermediate"), inter_key, 2,
+                            [["basicConstraints","CA:TRUE",true],["keyUsage","digitalSignature",true]],
+                            root_cert, root_key, not_before: now, not_after: now + 3600)
+    ee_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=Leaf"), OpenSSL::PKey::RSA.new(2048), 3,
+                         [["keyUsage","keyEncipherment,digitalSignature",true]],
+                         inter_cert, inter_key, not_before: now, not_after: now + 1800)
+
+    store = OpenSSL::X509::Store.new
+    store.add_cert(root_cert)
+    ctx = OpenSSL::X509::StoreContext.new(store, ee_cert, [inter_cert])
+    assert_equal false, ctx.verify
+    # issuer key usage is not checked while building the chain (only when verifying it)
+    assert_equal [3, 2, 1], ctx.chain.map { |c| c.serial.to_i }
+    assert_equal OpenSSL::X509::V_ERR_INVALID_CA, ctx.error
+    assert_equal 1, ctx.error_depth
+  end
+
   def test_verify_path_length_constraint
     now = Time.now
     ca0_exts = [["basicConstraints","CA:TRUE,pathlen:0",true],["keyUsage","cRLSign,keyCertSign",true]]

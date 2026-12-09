@@ -1070,10 +1070,11 @@ public class StoreContext {
     /*
      * Given a STACK_OF(X509) find the issuer of cert (if any)
      *
-     * x509_vfy.c: static X509 *find_issuer(X509_STORE_CTX *ctx, STACK_OF(X509) *sk, X509 *x)
+     * x509_vfy.c: build_chain inlined get0_best_issuer_sk(ctx, 0, 1, sk_untrusted, curr)
+     * NOTE: issuer key usage is not checked here, internal_verify reports it (as KEYUSAGE_NO_CERTSIGN)
      */
     private X509AuxCertificate find_issuer(List<X509AuxCertificate> sk, X509AuxCertificate x) throws Exception {
-        return get0_best_issuer_sk(true, true, sk, x);
+        return get0_best_issuer_sk(false, true, sk, x);
     }
 
     private static final String OID_NAME_CONSTRAINTS = "2.5.29.30";
