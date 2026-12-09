@@ -761,6 +761,7 @@ class TestX509Store < TestCase
     assert_equal 64, x::V_ERR_IP_ADDRESS_MISMATCH
     assert_equal 69, x::V_ERR_INVALID_CALL
     assert_equal 70, x::V_ERR_STORE_LOOKUP
+    assert_equal 79, x::V_ERR_INVALID_CA
   end
 
   def test_v_flag_constants

@@ -84,7 +84,7 @@ public class X509 {
         _X509.setConstant("V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE",runtime.newFixnum(21));
         _X509.setConstant("V_ERR_CERT_CHAIN_TOO_LONG",runtime.newFixnum(22));
         _X509.setConstant("V_ERR_CERT_REVOKED",runtime.newFixnum(23));
-        _X509.setConstant("V_ERR_INVALID_CA",runtime.newFixnum(24));
+        _X509.setConstant("V_ERR_INVALID_CA",runtime.newFixnum(79));
         _X509.setConstant("V_ERR_PATH_LENGTH_EXCEEDED",runtime.newFixnum(25));
         _X509.setConstant("V_ERR_INVALID_PURPOSE",runtime.newFixnum(26));
         _X509.setConstant("V_ERR_CERT_UNTRUSTED",runtime.newFixnum(27));

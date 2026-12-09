@@ -472,7 +472,7 @@ public abstract class X509Utils {
     public static final int	V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE = 21;
     public static final int	V_ERR_CERT_CHAIN_TOO_LONG = 22;
     public static final int	V_ERR_CERT_REVOKED = 23;
-    public static final int	V_ERR_INVALID_CA = 24;
+    public static final int	V_ERR_INVALID_CA = 79;
     public static final int	V_ERR_PATH_LENGTH_EXCEEDED = 25;
     public static final int	V_ERR_INVALID_PURPOSE = 26;
     public static final int	V_ERR_CERT_UNTRUSTED = 27;
