@@ -67,6 +67,19 @@ class TestHMAC < TestCase
     raise e
   end
 
+  def test_digest_name_conversion
+    name = Object.new
+    def name.to_str; 'SHA256' end
+
+    expected = OpenSSL::HMAC.digest('SHA256', @key, @data)
+    assert_equal 32, expected.bytesize
+    assert_equal expected, OpenSSL::HMAC.digest(name, @key, @data)
+    assert_equal expected.unpack1('H*'), OpenSSL::HMAC.hexdigest(name, @key, @data)
+    assert_equal expected, OpenSSL::HMAC.new(@key, name).update(@data).digest
+    assert_raise(TypeError) { OpenSSL::HMAC.new(@key, :SHA256) }
+    assert_raise(TypeError) { OpenSSL::HMAC.digest(256, @key, @data) }
+  end
+
   def test_unsupported_digest
     err = assert_raise(OpenSSL::Digest::DigestError) do
       OpenSSL::HMAC.new('key', 'BOGUS')

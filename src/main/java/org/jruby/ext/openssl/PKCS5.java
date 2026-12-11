@@ -97,7 +97,7 @@ public class PKCS5 {
             digestAlg = mapDigestName( ((Digest) digest).getRealName() );
         }
         else {
-            digestAlg = mapDigestName( digest.asString().toString() );
+            digestAlg = mapDigestName( digest.convertToString().toString() ); // StringValueCStr in MRI's ossl_evp_md_fetch
         }
 
         // NOTE: on our own since e.g. "PBKDF2WithHmacMD5" not supported by Java

@@ -51,6 +51,18 @@ class TestDigest < TestCase
     assert_equal md5, OpenSSL::Digest.digest('MD5', '0000000000000000')
   end
 
+  def test_new_name_conversion
+    name = Object.new
+    def name.to_str; 'SHA256' end
+
+    sha256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    assert_equal sha256, OpenSSL::Digest.new(name, 'abc').hexdigest
+    assert_equal 'SHA256', OpenSSL::Digest.new(name).name
+    assert_equal sha256, OpenSSL::Digest.new(OpenSSL::Digest.new('SHA256'), 'abc').hexdigest
+    assert_raise(TypeError) { OpenSSL::Digest.new(:SHA256) }
+    assert_raise(TypeError) { OpenSSL::Digest.new(256) }
+  end
+
   def setup
     require 'openssl'
     require 'digest'

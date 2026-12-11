@@ -16,6 +16,18 @@ class TestRandom < TestCase
     assert_equal 1024, OpenSSL::Random.pseudo_bytes(1024).size
   end
 
+  def test_length_conversion
+    len = Object.new
+    def len.to_int; 24 end
+
+    assert_equal 24, OpenSSL::Random.random_bytes(len).size
+    assert_equal 24, OpenSSL::Random.pseudo_bytes(len).size
+    assert_equal 24, OpenSSL::Random.random_bytes(24.5).size
+    assert_raise(TypeError) { OpenSSL::Random.random_bytes(nil) }
+    assert_raise(TypeError) { OpenSSL::Random.random_bytes('24') }
+    assert_raise(RangeError) { OpenSSL::Random.random_bytes(2**31) }
+  end
+
   def test_stubs
     OpenSSL::Random.random_add('42', :entropy)
     OpenSSL::Random.egd('hello.rb')

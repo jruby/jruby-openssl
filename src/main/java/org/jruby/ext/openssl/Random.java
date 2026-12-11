@@ -197,11 +197,11 @@ public class Random {
     }
 
     private static int toInt(final Ruby runtime, final IRubyObject arg) {
-        final long len = RubyNumeric.fix2long(arg);
-        if ( len < 0 || len > Integer.MAX_VALUE ) {
+        final int len = RubyNumeric.num2int(arg); // NUM2INT(len) as in MRI
+        if ( len < 0 ) {
             throw runtime.newArgumentError("negative string size (or size too big) " + len);
         }
-        return (int) len;
+        return len;
     }
 
     private static RubyString generate(final ThreadContext context,
