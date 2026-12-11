@@ -761,6 +761,13 @@ class TestX509Store < TestCase
     assert_equal 64, x::V_ERR_IP_ADDRESS_MISMATCH
     assert_equal 69, x::V_ERR_INVALID_CALL
     assert_equal 70, x::V_ERR_STORE_LOOKUP
+    assert_equal 79, x::V_ERR_INVALID_CA
+    assert_equal 56, x::V_ERR_SUITE_B_INVALID_VERSION
+    assert_equal 61, x::V_ERR_SUITE_B_CANNOT_SIGN_P_384_WITH_P_256
+    assert_equal 65, x::V_ERR_DANE_NO_MATCH
+    assert_equal 71, x::V_ERR_NO_VALID_SCTS
+    assert_equal 72, x::V_ERR_PROXY_SUBJECT_NAME_VIOLATION
+    assert_equal 75, x::V_ERR_OCSP_CERT_UNKNOWN
   end
 
   def test_v_flag_constants
@@ -844,6 +851,90 @@ class TestX509Store < TestCase
     store3.flags = OpenSSL::X509::V_FLAG_PARTIAL_CHAIN
     assert_equal false, store3.verify(forged_leaf)
     assert_equal OpenSSL::X509::V_ERR_CERT_SIGNATURE_FAILURE, store3.error
+  end
+
+  def test_verify_untrusted_intermediate_without_key_cert_sign
+    now = Time.now
+    ca_exts = [["basicConstraints","CA:TRUE",true],["keyUsage","cRLSign,keyCertSign",true]]
+    root_key = OpenSSL::PKey::RSA.new(2048)
+    root_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=Root"), root_key, 1, ca_exts, nil, nil,
+                           not_before: now, not_after: now + 3600)
+    inter_key = OpenSSL::PKey::RSA.new(2048)
+    inter_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=Intermediate"), inter_key, 2,
+                            [["basicConstraints","CA:TRUE",true],["keyUsage","digitalSignature",true]],
+                            root_cert, root_key, not_before: now, not_after: now + 3600)
+    ee_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=Leaf"), OpenSSL::PKey::RSA.new(2048), 3,
+                         [["keyUsage","keyEncipherment,digitalSignature",true]],
+                         inter_cert, inter_key, not_before: now, not_after: now + 1800)
+
+    store = OpenSSL::X509::Store.new
+    store.add_cert(root_cert)
+    ctx = OpenSSL::X509::StoreContext.new(store, ee_cert, [inter_cert])
+    assert_equal false, ctx.verify
+    # issuer key usage is not checked while building the chain (only when verifying it)
+    assert_equal [3, 2, 1], ctx.chain.map { |c| c.serial.to_i }
+    assert_equal OpenSSL::X509::V_ERR_INVALID_CA, ctx.error
+    assert_equal 1, ctx.error_depth
+  end
+
+  def test_verify_with_circular_cert_store
+    now = Time.now
+    ca_exts = [["basicConstraints","CA:TRUE",true],["keyUsage","keyCertSign,cRLSign",true]]
+    key_a = OpenSSL::PKey::RSA.new(2048)
+    key_b = OpenSSL::PKey::RSA.new(2048)
+    stub_b = OpenSSL::X509::Certificate.new
+    stub_b.subject = OpenSSL::X509::Name.parse("/CN=Cross-CA-B")
+    # A issued by B, B issued by A
+    cert_a = issue_cert(OpenSSL::X509::Name.parse("/CN=Cross-CA-A"), key_a, 20, ca_exts, stub_b, key_b,
+                        not_before: now, not_after: now + 3600)
+    cert_b = issue_cert(stub_b.subject, key_b, 21, ca_exts, cert_a, key_a, not_before: now, not_after: now + 3600)
+    leaf = issue_cert(OpenSSL::X509::Name.parse("/CN=Leaf"), OpenSSL::PKey::RSA.new(2048), 22,
+                      [["keyUsage","digitalSignature",true]], cert_a, key_a, not_before: now, not_after: now + 1800)
+
+    store = OpenSSL::X509::Store.new
+    store.add_cert(cert_a)
+    store.add_cert(cert_b)
+    ctx = OpenSSL::X509::StoreContext.new(store, leaf)
+    assert_equal false, ctx.verify
+    assert_equal OpenSSL::X509::V_ERR_CERT_CHAIN_TOO_LONG, ctx.error
+  end
+
+  def test_verify_sm2_self_signed_root
+    cert = OpenSSL::X509::Certificate.new(File.read(File.expand_path('../sm2-root.pem', __FILE__)))
+    begin
+      cert.public_key
+    rescue OpenSSL::X509::CertificateError
+      omit 'SM2 not supported'
+    end
+    store = OpenSSL::X509::Store.new
+    store.add_cert(cert)
+    assert_equal true, store.verify(cert), store.error_string
+  end
+
+  # self-issued (same subject and issuer name) yet signed by another key, e.g. a CA key rollover link cert
+  def test_verify_self_issued_cert_signed_by_other_key
+    now = Time.now
+    ca_exts = [["basicConstraints","CA:TRUE",true],["keyUsage","keyCertSign,cRLSign",true],
+               ["subjectKeyIdentifier","hash",false],["authorityKeyIdentifier","keyid:always",false]]
+    dn = OpenSSL::X509::Name.parse("/CN=Rollover-CA")
+    old_key = OpenSSL::PKey::RSA.new(2048)
+    old_cert = issue_cert(dn, old_key, 1, ca_exts, nil, nil, not_before: now, not_after: now + 3600)
+    link_cert = issue_cert(dn, OpenSSL::PKey::RSA.new(2048), 2, ca_exts, old_cert, old_key,
+                           not_before: now, not_after: now + 3600)
+
+    # not self-signed: chain continues to the actual issuer
+    store = OpenSSL::X509::Store.new
+    store.add_cert(old_cert)
+    ctx = OpenSSL::X509::StoreContext.new(store, link_cert)
+    assert_equal true, ctx.verify, ctx.error_string
+    assert_equal [2, 1], ctx.chain.map { |c| c.serial.to_i }
+
+    # not a trust anchor on its own
+    store = OpenSSL::X509::Store.new
+    store.add_cert(link_cert)
+    ctx = OpenSSL::X509::StoreContext.new(store, link_cert)
+    assert_equal false, ctx.verify
+    assert_equal OpenSSL::X509::V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY, ctx.error
   end
 
   def test_verify_path_length_constraint

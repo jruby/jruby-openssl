@@ -1585,6 +1585,69 @@ Ob8VZRzI9neWagqNdwvYkQsEjgfbKbYK7p2CNTUQ
     end
   end
 
+  def test_auto_chain_with_empty_extra_chain_cert
+    now = Time.now
+    int_key = OpenSSL::PKey::RSA.new(2048)
+    int_cert = issue_cert(
+      OpenSSL::X509::Name.parse("/CN=Intermediate"), int_key, 10,
+      [["basicConstraints","CA:TRUE",true],["keyUsage","cRLSign,keyCertSign",true]],
+      @ca_cert, @ca_key, not_before: now, not_after: now + 3600)
+    leaf_key = OpenSSL::PKey::RSA.new(2048)
+    leaf_cert = issue_cert(
+      OpenSSL::X509::Name.parse("/CN=Leaf"), leaf_key, 11,
+      [["keyUsage","keyEncipherment,digitalSignature",true]],
+      int_cert, int_key, not_before: now, not_after: now + 1800)
+
+    ctx_proc = Proc.new do |ctx|
+      ctx.cert_store.add_cert(int_cert)
+      ctx.cert = leaf_cert
+      ctx.key = leaf_key
+      ctx.extra_chain_cert = [] # no certs added, chain still built from the cert store
+    end
+
+    start_server(OpenSSL::SSL::VERIFY_NONE, true, ctx_proc: ctx_proc) do |server, port|
+      cctx = OpenSSL::SSL::SSLContext.new
+      cctx.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      server_connect(port, cctx) do |ssl|
+        assert_equal [leaf_cert, int_cert, @ca_cert].map(&:subject).map(&:to_s),
+                     ssl.peer_cert_chain.map(&:subject).map(&:to_s)
+        ssl.puts "hello"
+        assert_equal "hello\n", ssl.gets
+      end
+    end
+  end
+
+  def test_add_certificate_without_chain_uses_extra_chain_cert
+    now = Time.now
+    int_key = OpenSSL::PKey::RSA.new(2048)
+    int_cert = issue_cert(
+      OpenSSL::X509::Name.parse("/CN=Intermediate"), int_key, 10,
+      [["basicConstraints","CA:TRUE",true],["keyUsage","cRLSign,keyCertSign",true]],
+      @ca_cert, @ca_key, not_before: now, not_after: now + 3600)
+    leaf_key = OpenSSL::PKey::RSA.new(2048)
+    leaf_cert = issue_cert(
+      OpenSSL::X509::Name.parse("/CN=Leaf"), leaf_key, 11,
+      [["keyUsage","keyEncipherment,digitalSignature",true]],
+      int_cert, int_key, not_before: now, not_after: now + 1800)
+
+    ctx_proc = Proc.new do |ctx|
+      ctx.cert = ctx.key = nil
+      ctx.add_certificate(leaf_cert, leaf_key)
+      ctx.extra_chain_cert = [int_cert]
+    end
+
+    start_server(OpenSSL::SSL::VERIFY_NONE, true, ctx_proc: ctx_proc) do |server, port|
+      cctx = OpenSSL::SSL::SSLContext.new
+      cctx.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      server_connect(port, cctx) do |ssl|
+        assert_equal [leaf_cert, int_cert].map(&:subject).map(&:to_s),
+                     ssl.peer_cert_chain.map(&:subject).map(&:to_s)
+        ssl.puts "hello"
+        assert_equal "hello\n", ssl.gets
+      end
+    end
+  end
+
   def test_auto_chain_with_circular_cert_store
     now = Time.now
     # BCJSSE enforces KeyUsage on server leaf credentials (cert_a is both CA and server leaf)
@@ -1617,6 +1680,64 @@ Ob8VZRzI9neWagqNdwvYkQsEjgfbKbYK7p2CNTUQ
         chain = ssl.peer_cert_chain
         assert_equal ["/CN=Cross-CA-A", "/CN=Cross-CA-B"], chain.first(2).map { |c| c.subject.to_s }
         assert_equal 2, chain.size if jruby?
+        ssl.puts "hello"
+        assert_equal "hello\n", ssl.gets
+      end
+    end
+  end
+
+  def test_auto_chain_selects_matching_issuer_from_cert_store
+    now = Time.now
+    ca_exts = [
+      ["basicConstraints", "CA:TRUE", true],
+      ["keyUsage", "cRLSign,keyCertSign", true],
+      ["subjectKeyIdentifier", "hash", false],
+      ["authorityKeyIdentifier", "keyid:always", false]
+    ]
+    ee_exts = [
+      ["basicConstraints", "CA:FALSE", true],
+      ["keyUsage", "digitalSignature,keyEncipherment", true],
+      ["subjectKeyIdentifier", "hash", false],
+      ["authorityKeyIdentifier", "keyid:always", false]
+    ]
+
+    root_key = OpenSSL::PKey::RSA.new(2048)
+    old_inter_key = OpenSSL::PKey::RSA.new(2048)
+    new_inter_key = OpenSSL::PKey::RSA.new(2048)
+    leaf_key = OpenSSL::PKey::RSA.new(2048)
+
+    root_dn = OpenSSL::X509::Name.parse("/CN=Root-CA")
+    inter_dn = OpenSSL::X509::Name.parse("/CN=Intermediate-CA")
+    leaf_dn = OpenSSL::X509::Name.parse("/CN=localhost")
+
+    root_cert = issue_cert(root_dn, root_key, 1, ca_exts, nil, nil, not_before: now - 3600, not_after: now + 7200)
+    # Two intermediate CAs with the exact same Subject DN, but different keys/SKIDs;
+    # old_inter_cert is added to the store first, while leaf_cert is issued by new_inter_cert.
+    old_inter_cert = issue_cert(inter_dn, old_inter_key, 2, ca_exts, root_cert, root_key, not_before: now - 3600, not_after: now + 3600)
+    new_inter_cert = issue_cert(inter_dn, new_inter_key, 3, ca_exts, root_cert, root_key, not_before: now - 3600, not_after: now + 7200)
+    leaf_cert = issue_cert(leaf_dn, leaf_key, 4, ee_exts, new_inter_cert, new_inter_key, not_before: now - 3600, not_after: now + 3600)
+
+    server_store = OpenSSL::X509::Store.new
+    server_store.add_cert(old_inter_cert)
+    server_store.add_cert(new_inter_cert)
+    server_store.add_cert(root_cert)
+
+    ctx_proc = Proc.new do |ctx|
+      ctx.cert_store = server_store
+      ctx.cert = leaf_cert
+      ctx.key = leaf_key
+    end
+
+    client_store = OpenSSL::X509::Store.new
+    client_store.add_cert(root_cert)
+
+    start_server(OpenSSL::SSL::VERIFY_NONE, true, ctx_proc: ctx_proc) do |server, port|
+      cctx = OpenSSL::SSL::SSLContext.new
+      cctx.cert_store = client_store
+      cctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+      server_connect(port, cctx) do |ssl|
+        chain = ssl.peer_cert_chain
+        assert_equal [leaf_cert.serial, new_inter_cert.serial, root_cert.serial], chain.map(&:serial)
         ssl.puts "hello"
         assert_equal "hello\n", ssl.gets
       end
