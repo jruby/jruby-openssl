@@ -45,6 +45,7 @@ import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.asn1.x500.X500Name;
 
+import org.jruby.ext.openssl.impl.ASN1Registry;
 import org.jruby.util.SafePropertyAccessor;
 
 /**
@@ -288,6 +289,11 @@ public abstract class X509Utils {
         return V_OK;
     }
 
+    static final String OID_RSASSA_PSS = ASN1Registry.OBJ_rsassaPss;
+    static final String OID_ED25519 = "1.3.101.112";
+    static final String OID_ED448 = "1.3.101.113";
+    static final String OID_SM2_WITH_SM3 = "1.2.156.10197.1.501";
+
     /*
      * v3_purp.c: static int check_sig_alg_match(const EVP_PKEY *issuer_key, const X509 *subject)
      *
@@ -310,18 +316,18 @@ public abstract class X509Utils {
             return V_OK;
         }
         if ( keyAlgUpper.contains("RSA") ) {
-            return (sigAlgUpper.contains("RSA") || "1.2.840.113549.1.1.10".equals(sigAlgUpper)) ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
+            return (sigAlgUpper.contains("RSA") || OID_RSASSA_PSS.equals(sigAlgUpper)) ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
         }
         if ( keyAlgUpper.equals("EC") || keyAlgUpper.contains("ECDSA") ) {
             // JCA reports SM2 keys as EC (OpenSSL has a distinct SM2 key type)
-            if ( sigAlgUpper.endsWith("WITHSM2") || "1.2.156.10197.1.501".equals(sigAlgUpper) ) return V_OK;
+            if ( sigAlgUpper.endsWith("WITHSM2") || OID_SM2_WITH_SM3.equals(sigAlgUpper) ) return V_OK;
             return sigAlgUpper.contains("ECDSA") ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
         }
         if ( keyAlgUpper.equals("DSA") ) {
             return (sigAlgUpper.endsWith("WITHDSA") || sigAlgUpper.startsWith("DSA")) ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
         }
         if ( keyAlgUpper.startsWith("ED") ) {
-            return (sigAlgUpper.startsWith("ED") || "1.3.101.112".equals(sigAlgUpper) || "1.3.101.113".equals(sigAlgUpper)) ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
+            return (sigAlgUpper.startsWith("ED") || OID_ED25519.equals(sigAlgUpper) || OID_ED448.equals(sigAlgUpper)) ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
         }
         return V_OK;
     }
