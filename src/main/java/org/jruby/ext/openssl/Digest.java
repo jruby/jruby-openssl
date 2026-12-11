@@ -173,7 +173,17 @@ public class Digest extends RubyObject {
     public IRubyObject initialize(final ThreadContext context, final IRubyObject... args) {
         IRubyObject data = context.nil;
         if ( args.length > 1 ) data = args[1];
-        initializeImpl(context.runtime, args[0].asString(), data);
+        // as MRI's ossl_evp_md_fetch: use the algorithm of a Digest, otherwise convert the name with to_str
+        final RubyString name;
+        if ( args[0] instanceof Digest ) {
+            final Digest that = (Digest) args[0];
+            that.getDigest(); // raises if not initialized
+            name = that.name;
+        }
+        else {
+            name = args[0].convertToString();
+        }
+        initializeImpl(context.runtime, name, data);
         return this;
     }
 

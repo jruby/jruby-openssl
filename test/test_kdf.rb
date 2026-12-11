@@ -142,6 +142,23 @@ class TestKDF < TestCase
                                    hash: 'sha1')
   end
 
+  def test_hash_name_conversion
+    hash = Object.new
+    def hash.to_str; 'sha256' end
+
+    password = 'password-fips!!' # FIPS requires HMAC key >= 112 bits (14 bytes)
+    salt = 'salt' * 4
+    expected = OpenSSL::KDF.pbkdf2_hmac(password, salt: salt, iterations: 1000, length: 32, hash: 'sha256')
+    assert_equal expected, OpenSSL::KDF.pbkdf2_hmac(password, salt: salt, iterations: 1000, length: 32, hash: hash)
+    assert_raise(TypeError) do
+      OpenSSL::KDF.pbkdf2_hmac(password, salt: salt, iterations: 1000, length: 32, hash: :sha256)
+    end
+
+    expected = OpenSSL::KDF.hkdf(password, salt: salt, info: '', length: 32, hash: 'sha256')
+    assert_equal expected, OpenSSL::KDF.hkdf(password, salt: salt, info: '', length: 32, hash: hash)
+    assert_raise(TypeError) { OpenSSL::KDF.hkdf(password, salt: salt, info: '', length: 32, hash: :sha256) }
+  end
+
   def test_pbkdf2_hmac_invalid_opts
     assert_raise(ArgumentError) { OpenSSL::KDF.pbkdf2_hmac('password', nil) }
     assert_raise(ArgumentError) { OpenSSL::KDF.pbkdf2_hmac('password', 'not-a-hash') }
