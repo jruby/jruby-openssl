@@ -899,6 +899,18 @@ class TestX509Store < TestCase
     assert_equal OpenSSL::X509::V_ERR_CERT_CHAIN_TOO_LONG, ctx.error
   end
 
+  def test_verify_sm2_self_signed_root
+    cert = OpenSSL::X509::Certificate.new(File.read(File.expand_path('../sm2-root.pem', __FILE__)))
+    begin
+      cert.public_key
+    rescue OpenSSL::X509::CertificateError
+      omit 'SM2 not supported'
+    end
+    store = OpenSSL::X509::Store.new
+    store.add_cert(cert)
+    assert_equal true, store.verify(cert), store.error_string
+  end
+
   # self-issued (same subject and issuer name) yet signed by another key, e.g. a CA key rollover link cert
   def test_verify_self_issued_cert_signed_by_other_key
     now = Time.now

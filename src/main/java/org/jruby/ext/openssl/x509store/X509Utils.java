@@ -313,6 +313,8 @@ public abstract class X509Utils {
             return (sigAlgUpper.contains("RSA") || "1.2.840.113549.1.1.10".equals(sigAlgUpper)) ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
         }
         if ( keyAlgUpper.equals("EC") || keyAlgUpper.contains("ECDSA") ) {
+            // JCA reports SM2 keys as EC (OpenSSL has a distinct SM2 key type)
+            if ( sigAlgUpper.endsWith("WITHSM2") || "1.2.156.10197.1.501".equals(sigAlgUpper) ) return V_OK;
             return sigAlgUpper.contains("ECDSA") ? V_OK : V_ERR_CERT_SIGNATURE_FAILURE;
         }
         if ( keyAlgUpper.equals("DSA") ) {
