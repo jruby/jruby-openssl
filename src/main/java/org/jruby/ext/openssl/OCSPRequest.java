@@ -78,6 +78,7 @@ import org.jruby.RubyBoolean;
 import org.jruby.RubyClass;
 import org.jruby.RubyFixnum;
 import org.jruby.RubyModule;
+import org.jruby.RubyNumeric;
 import org.jruby.RubyObject;
 import org.jruby.RubyString;
 import org.jruby.anno.JRubyMethod;
@@ -345,8 +346,8 @@ public class OCSPRequest extends RubyObject {
         int flags = 0;
         boolean ret = false;
         
-        if (Arity.checkArgumentCount(runtime, args, 2, 3) == 3) {
-            flags = RubyFixnum.fix2int((RubyFixnum)args[2]);
+        if (Arity.checkArgumentCount(runtime, args, 2, 3) == 3 && !args[2].isNil()) {
+            flags = RubyNumeric.num2int(args[2]);
         }
         
         IRubyObject certificates = args[0];

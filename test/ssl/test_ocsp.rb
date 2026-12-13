@@ -348,6 +348,25 @@ class TestOCSP < TestCase
     assert_equal true, bres.verify([@cert], store)
   end
 
+  def test_basic_response_integer_conversion
+    store = OpenSSL::X509::Store.new.add_cert(@ca_cert)
+    cid = OpenSSL::OCSP::CertificateId.new(@cert, @ca_cert, OpenSSL::Digest::SHA256.new)
+    good = Object.new
+    def good.to_int; OpenSSL::OCSP::V_CERTSTATUS_GOOD end
+
+    bres = OpenSSL::OCSP::BasicResponse.new
+    bres.add_status(cid, good, nil, nil, -300, 30 * 24 * 3600, []) # offset past 2**31 ms
+    assert_in_delta Time.now + 30 * 24 * 3600, bres.responses[0].next_update, 60
+    assert_equal true, bres.responses[0].check_validity(nil, nil)
+
+    bres.sign(@ca_cert, @ca_key, [], 0, OpenSSL::Digest::SHA256.new)
+    assert_equal true, bres.verify([], store, nil)
+
+    successful = Object.new
+    def successful.to_int; OpenSSL::OCSP::RESPONSE_STATUS_SUCCESSFUL end
+    assert_equal 0, OpenSSL::OCSP::Response.create(successful, bres).status
+  end
+
   def test_basic_response_rejects_invalid_signature
     store = OpenSSL::X509::Store.new.add_cert(@ca_cert)
     bres = OpenSSL::OCSP::BasicResponse.new

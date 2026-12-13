@@ -51,6 +51,7 @@ import org.jruby.RubyBoolean;
 import org.jruby.RubyClass;
 import org.jruby.RubyFixnum;
 import org.jruby.RubyModule;
+import org.jruby.RubyNumeric;
 import org.jruby.RubyObject;
 import org.jruby.RubyString;
 import org.jruby.RubyTime;
@@ -126,21 +127,9 @@ public class OCSPSingleResponse extends RubyObject {
         int nsec, maxsec;
         Date thisUpdate, nextUpdate;
         
-        if ( Arity.checkArgumentCount(runtime, args, 0, 2) == 0 ) {
-            nsec = 0;
-            maxsec = -1;
-        }
-        else if ( Arity.checkArgumentCount(runtime, args, 0, 2) == 1 ) {
-            RubyFixnum rNsec = (RubyFixnum) args[0];
-            nsec = (int)rNsec.getLongValue();
-            maxsec = -1;
-        }
-        else {
-            RubyFixnum rNsec = (RubyFixnum) args[0];
-            RubyFixnum rMaxsec = (RubyFixnum) args[1];
-            nsec = (int)rNsec.getLongValue();
-            maxsec = (int)rMaxsec.getLongValue();
-        }
+        final int argc = Arity.checkArgumentCount(runtime, args, 0, 2);
+        nsec = argc < 1 || args[0].isNil() ? 0 : RubyNumeric.num2int(args[0]);
+        maxsec = argc < 2 || args[1].isNil() ? -1 : RubyNumeric.num2int(args[1]);
 
         try {
             ASN1GeneralizedTime bcThisUpdate = bcSingleResponse.getThisUpdate();

@@ -43,6 +43,7 @@ import org.jruby.Ruby;
 import org.jruby.RubyClass;
 import org.jruby.RubyFixnum;
 import org.jruby.RubyModule;
+import org.jruby.RubyNumeric;
 import org.jruby.RubyObject;
 import org.jruby.RubyString;
 import org.jruby.anno.JRubyMethod;
@@ -101,7 +102,7 @@ public class OCSPResponse extends RubyObject {
         OCSPResp tmpResp;
         OCSPResponse ret = new OCSPResponse(runtime);
         try {
-            tmpResp = builder.build(RubyFixnum.fix2int((RubyFixnum)status), null);
+            tmpResp = builder.build(RubyNumeric.num2int(status), null);
             ret.initialize(context, new IRubyObject[] { RubyString.newString(runtime, tmpResp.getEncoded())});
         }
         catch (Exception e) {
@@ -122,7 +123,7 @@ public class OCSPResponse extends RubyObject {
             OCSPBasicResponse rubyBasicResp = (OCSPBasicResponse) basicResponse;
             OCSPRespBuilder builder = new OCSPRespBuilder();
             try {
-                OCSPResp tmpResp = builder.build(RubyFixnum.fix2int((RubyFixnum)status), new BasicOCSPResp(rubyBasicResp.getASN1BCOCSPResp()));
+                OCSPResp tmpResp = builder.build(RubyNumeric.num2int(status), new BasicOCSPResp(rubyBasicResp.getASN1BCOCSPResp()));
                 ret.initialize(context, new IRubyObject[] { RubyString.newString(runtime, tmpResp.getEncoded())});
             }
             catch (Exception e) {

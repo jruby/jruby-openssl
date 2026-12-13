@@ -78,6 +78,7 @@ import org.jruby.RubyClass;
 import org.jruby.RubyFixnum;
 import org.jruby.RubyInteger;
 import org.jruby.RubyModule;
+import org.jruby.RubyNumeric;
 import org.jruby.RubyObject;
 import org.jruby.RubyString;
 import org.jruby.RubyTime;
@@ -192,14 +193,14 @@ public class OCSPBasicResponse extends RubyObject {
         IRubyObject extensions = args[6];
 
         CertStatus certStatus = null;
-        switch (RubyFixnum.fix2int((RubyFixnum)status)) {
+        switch (RubyNumeric.num2int(status)) {
             case 0 :
                 certStatus = new CertStatus();
                 break;
             case 1 :
                 ASN1GeneralizedTime revTime = rubyIntOrTimeToGenTime(revocation_time);
                 RevokedInfo revokedInfo = new RevokedInfo(revTime,
-                        CRLReason.lookup(RubyFixnum.fix2int((RubyFixnum)reason)));
+                        CRLReason.lookup(RubyNumeric.num2int(reason)));
                 certStatus = new CertStatus(revokedInfo);
                 break;
             case 2 :
@@ -380,8 +381,8 @@ public class OCSPBasicResponse extends RubyObject {
         IRubyObject certificates = args[0];
         IRubyObject store = args[1];
 
-        if (Arity.checkArgumentCount(runtime, args, 2, 3) == 3) {
-            flags = RubyFixnum.fix2int(args[2]);
+        if (Arity.checkArgumentCount(runtime, args, 2, 3) == 3 && !args[2].isNil()) {
+            flags = RubyNumeric.num2int(args[2]);
         }
 
         try {
@@ -608,7 +609,7 @@ public class OCSPBasicResponse extends RubyObject {
         if (intOrTime.isNil()) return null;
         Date retTime;
         if (intOrTime instanceof RubyInteger) {
-            retTime = new Date(System.currentTimeMillis() + RubyFixnum.fix2int(intOrTime)*1000);
+            retTime = new Date(System.currentTimeMillis() + RubyNumeric.num2int(intOrTime) * 1000L);
         }
         else if (intOrTime instanceof RubyTime) {
             retTime = ((RubyTime) intOrTime).getJavaDate();
