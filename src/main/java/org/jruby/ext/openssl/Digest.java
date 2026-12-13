@@ -173,7 +173,17 @@ public class Digest extends RubyObject {
     public IRubyObject initialize(final ThreadContext context, final IRubyObject... args) {
         IRubyObject data = context.nil;
         if ( args.length > 1 ) data = args[1];
-        initializeImpl(context.runtime, args[0].asString(), data);
+        final IRubyObject type = args[0];
+        final RubyString name;
+        if ( type instanceof Digest ) {
+            final Digest that = (Digest) type;
+            that.getDigest(); // raises if uninitialized
+            name = that.name.strDup(context.runtime);
+        }
+        else {
+            name = type.convertToString();
+        }
+        initializeImpl(context.runtime, name, data);
         return this;
     }
 

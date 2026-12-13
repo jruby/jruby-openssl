@@ -238,7 +238,7 @@ public class HMAC extends RubyObject {
         if ( digest instanceof Digest ) {
             return ((Digest) digest).getShortAlgorithm();
         }
-        return digest.asString().toString();
+        return digest.convertToString().toString();
     }
 
     private static final char[] HEX = {

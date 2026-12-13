@@ -44,6 +44,21 @@ class TestDigest < TestCase
     assert_equal sha, OpenSSL::Digest.hexdigest('SHA1', '0000000000000000')
   end
 
+  def test_digest_name_conversion
+    name = Object.new
+    def name.to_str; 'SHA256' end
+    assert_equal OpenSSL::Digest.new('SHA256').digest, OpenSSL::Digest.new(name).digest
+
+    digest = OpenSSL::Digest.new('SHA256', 'DATA')
+    copy = OpenSSL::Digest.new(digest)
+    assert_equal 'SHA256', copy.name
+    assert_equal OpenSSL::Digest.new('SHA256').digest, copy.digest # no data carried over
+
+    assert_raise(TypeError) { OpenSSL::Digest.new(:SHA256) }
+    assert_raise(TypeError) { OpenSSL::Digest.new(nil) }
+    assert_raise(RuntimeError) { OpenSSL::Digest.new(OpenSSL::Digest.allocate) }
+  end
+
   def test_digest_helpers_md5
     omit_on_fips 'MD5 is not FIPS-approved'
 
