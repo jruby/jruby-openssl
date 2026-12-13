@@ -214,7 +214,7 @@ public class Digest extends RubyObject {
 
     @JRubyMethod(name = "update", alias = "<<")
     public IRubyObject update(final IRubyObject obj) {
-        final ByteList bytes = obj.asString().getByteList();
+        final ByteList bytes = obj.convertToString().getByteList();
         getDigest().update(bytes.getUnsafeBytes(), bytes.getBegin(), bytes.getRealSize());
         return this;
     }
