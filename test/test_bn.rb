@@ -91,6 +91,21 @@ class TestBN < TestCase
     assert_raise(ArgumentError) { OpenSSL::BN.new(nil, 2) }
   end
 
+  def test_initialize_conversion
+    [0, 2, 10, 16].each do |base| # base only applies to strings
+      assert_equal 42, OpenSSL::BN.new(42, base).to_i
+      assert_equal 2**70, OpenSSL::BN.new(2**70, base).to_i
+      assert_equal 42, OpenSSL::BN.new(OpenSSL::BN.new(42), base).to_i
+    end
+
+    str = Object.new
+    def str.to_str; 'ff' end
+    assert_equal 255, OpenSSL::BN.new(str, 16).to_i
+
+    assert_raise(TypeError) { OpenSSL::BN.new(4.5) }
+    assert_raise(TypeError) { OpenSSL::BN.new(:'42') }
+  end
+
   def test_mod_sqrt
     [2, 3, 5, 7, 13, 17, 41, 97, 515761, 2**127 - 1, 2**255 - 19].each do |modulus|
       [0, 1, 2, 4, 15, modulus - 1].each do |number|
@@ -291,6 +306,8 @@ class TestBN < TestCase
   def test_prime_p
     assert_equal(true, OpenSSL::BN.new((2 ** 107 - 1).to_s(16), 16).prime?)
     assert_equal(true, OpenSSL::BN.new((2 ** 127 - 1).to_s(16), 16).prime?(1))
+    assert_equal(true, 13.to_bn.prime?(nil)) # checks argument is ignored
+    assert_equal(true, 13.to_bn.prime_fasttest?(nil, nil))
   end
 
   def test_pseudo_rand

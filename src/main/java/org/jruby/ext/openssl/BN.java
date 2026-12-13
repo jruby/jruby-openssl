@@ -120,8 +120,18 @@ public class BN extends RubyObject {
         }
         int argc = Arity.checkArgumentCount(runtime, args, 1, 2);
         int base = argc == 2 ? RubyNumeric.num2int(args[1]) : 10;
-        if (args[0].isNil()) throw runtime.newArgumentError("invalid value");
-        final RubyString str = args[0].asString();
+        final IRubyObject arg = args[0];
+        if (arg.isNil()) throw runtime.newArgumentError("invalid argument");
+        // base only applies to strings
+        if (arg instanceof RubyInteger) {
+            this.value = ((RubyInteger) arg).getBigIntegerValue();
+            return this;
+        }
+        if (arg instanceof BN) {
+            this.value = ((BN) arg).value;
+            return this;
+        }
+        final RubyString str = arg.convertToString();
         switch (base) {
         case 0:
             this.value = initBigIntegerMPI(runtime, str);
@@ -761,33 +771,22 @@ public class BN extends RubyObject {
     @JRubyMethod(name = "prime?", rest = true)
     public IRubyObject prime_p(IRubyObject[] args) {
         final Ruby runtime = getRuntime();
-        int argc = Arity.checkArgumentCount(runtime, args, 0, 1);
+        Arity.checkArgumentCount(runtime, args, 0, 1); // checks argument has no effect (as in OpenSSL >= 3.0)
 
         // negative numbers are always considered non-prime
         if (this.value.signum() < 0) return runtime.getFalse();
 
-        int certainty = argc == 0 ? DEFAULT_CERTAINTY : RubyNumeric.fix2int(args[0]);
-
         // BigInteger#isProbablePrime will actually limit checks to a maximum of 50,
         // depending on bit count.
-        return runtime.newBoolean(this.value.isProbablePrime(certainty));
+        return runtime.newBoolean(this.value.isProbablePrime(DEFAULT_CERTAINTY));
     }
 
     // NOTE: BigInteger doesn't supply this, so right now this is
     // ... (essentially) the same as prime?
     @JRubyMethod(name = "prime_fasttest?", rest = true)
     public IRubyObject prime_fasttest_p(IRubyObject[] args) {
-        final Ruby runtime = getRuntime();
-        int argc = Arity.checkArgumentCount(runtime, args, 0, 2);
-
-        // negative numbers are always considered non-prime
-        if (this.value.signum() < 0) return runtime.getFalse();
-
-        int certainty = argc == 0 ? DEFAULT_CERTAINTY : RubyNumeric.fix2int(args[0]);
-        
-        // BigInteger#isProbablePrime will actually limit checks to a maximum of 50,
-        // depending on bit count.
-        return runtime.newBoolean(this.value.isProbablePrime(certainty));
+        Arity.checkArgumentCount(getRuntime(), args, 0, 2);
+        return prime_p(IRubyObject.NULL_ARRAY);
     }
 
     @JRubyMethod(name = "generate_prime", meta = true, rest = true)
