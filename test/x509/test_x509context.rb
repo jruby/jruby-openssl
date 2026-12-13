@@ -3,6 +3,20 @@ require File.expand_path('../test_helper', File.dirname(__FILE__))
 require 'stringio'
 
 class TestX509Context < TestCase
+  def test_store_setters_integer_conversion
+    one = Object.new
+    def one.to_int; 1 end
+    store = OpenSSL::X509::Store.new
+    store.flags = one; store.purpose = one; store.trust = one
+
+    _ca_cert, _intermediate_cert, ee_cert = issue_chain
+    ctx = OpenSSL::X509::StoreContext.new(store, ee_cert)
+    ctx.flags = one; ctx.purpose = one; ctx.trust = one
+
+    assert_raise(TypeError) { store.flags = '1' }
+    assert_raise(TypeError) { ctx.flags = '1' }
+  end
+
   def test_store_context_verify_failure_state
     _ca_cert, _intermediate_cert, ee_cert = issue_chain
 

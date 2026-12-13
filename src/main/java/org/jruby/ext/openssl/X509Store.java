@@ -135,19 +135,19 @@ public class X509Store extends RubyObject {
 
     @JRubyMethod(name = "flags=")
     public IRubyObject set_flags(final IRubyObject arg) {
-        store.setFlags(RubyNumeric.fix2long(arg));
+        store.setFlags(RubyNumeric.num2long(arg));
         return arg;
     }
 
     @JRubyMethod(name = "purpose=")
     public IRubyObject set_purpose(final IRubyObject arg) {
-        store.setPurpose(RubyNumeric.fix2int(arg));
+        store.setPurpose(RubyNumeric.num2int(arg));
         return arg;
     }
 
     @JRubyMethod(name = "trust=")
     public IRubyObject set_trust(final IRubyObject arg) {
-        store.setTrust(RubyNumeric.fix2int(arg));
+        store.setTrust(RubyNumeric.num2int(arg));
         return arg;
     }
 
