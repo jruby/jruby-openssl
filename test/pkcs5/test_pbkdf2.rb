@@ -107,4 +107,19 @@ class TestPKCS5 < TestCase
     end
   end
 
+  def test_pbkdf2_hmac_sha1_conversion
+    pass = Object.new
+    def pass.to_str; 'password-fips!!' end # FIPS requires HMAC key >= 112 bits
+    iter = Object.new
+    def iter.to_int; 2 end
+    expected = OpenSSL::PKCS5.pbkdf2_hmac_sha1('password-fips!!', 'saltsalt', 2, 20)
+    assert_equal expected, OpenSSL::PKCS5.pbkdf2_hmac_sha1(pass, 'saltsalt', iter, 20)
+
+    assert_raise(TypeError) { OpenSSL::PKCS5.pbkdf2_hmac_sha1(1, 'saltsalt', 2, 20) }
+    assert_raise(TypeError) { OpenSSL::PKCS5.pbkdf2_hmac_sha1('password', nil, 2, 20) }
+    assert_raise(RangeError) { OpenSSL::PKCS5.pbkdf2_hmac_sha1('password', 'saltsalt', 2**32 + 1, 20) }
+    assert_raise(ArgumentError) { OpenSSL::PKCS5.pbkdf2_hmac_sha1('password', 'saltsalt', 1, -1) }
+    assert_raise(ArgumentError) { OpenSSL::KDF.pbkdf2_hmac('password', salt: 'saltsalt', iterations: 1, length: -1, hash: 'SHA256') }
+  end
+
 end

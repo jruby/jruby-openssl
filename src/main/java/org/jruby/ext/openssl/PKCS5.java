@@ -56,12 +56,8 @@ public class PKCS5 {
     // def pbkdf2_hmac_sha1(pass, salt, iter, keylen)
     @JRubyMethod(module = true, required = 4)
     public static IRubyObject pbkdf2_hmac_sha1(final IRubyObject self, final IRubyObject[] args) {
-        final byte[] pass = args[0].asString().getBytes();
-        final byte[] salt = args[1].asString().getBytes();
-        final int iter = (int) args[2].convertToInteger().getLongValue();
-        final int keySize = (int) args[3].convertToInteger().getLongValue(); // e.g. 64
-
-        return generatePBEKey(self.getRuntime(), pass, salt, iter, keySize);
+        final IRubyObject sha1 = self.getRuntime().newString("sha1");
+        return pbkdf2_hmac(self, new IRubyObject[] { args[0], args[1], args[2], args[3], sha1 });
     }
 
     // def pbkdf2_hmac_sha1(pass, salt, iter, keylen, digest)
@@ -88,6 +84,7 @@ public class PKCS5 {
         final byte[] salt = args[1].convertToString().getBytes();
         final int iter = RubyNumeric.num2int(args[2]);
         final int keylen = RubyNumeric.num2int(args[3]);
+        if (keylen < 0) throw runtime.newArgumentError("negative string size (or size too big)");
 
         checkIterations(runtime, iter);
 
@@ -119,22 +116,6 @@ public class PKCS5 {
             return "SHA" + mapped.substring(4); // SHA512
         }
         return mapped;
-    }
-
-    static RubyString generatePBEKey(final Ruby runtime,
-        final byte[] pass, final byte[] salt, final int iter, final int keySize) {
-        checkIterations(runtime, iter);
-        try {
-            final Mac mac = SecurityHelper.getMac("HmacSHA1");
-            mac.init(new SimpleSecretKey("HmacSHA1", pass));
-            return newString(runtime, deriveKey(mac, salt, iter, keySize));
-        }
-        catch (NoSuchAlgorithmException e) {
-            throw newRuntimeError(runtime, e); // TODO?
-        }
-        catch (InvalidKeyException e) {
-            throw newKDFError(runtime, e.getMessage());
-        }
     }
 
     // PBKDF2 requires at least one iteration; guard against silently returning an all-zero key
