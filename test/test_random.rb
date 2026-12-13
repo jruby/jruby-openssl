@@ -29,6 +29,17 @@ class TestRandom < TestCase
     assert_raise(ArgumentError) { OpenSSL::Random.random_bytes(-1) }
   end
 
+  def test_seed_conversion
+    seed = Object.new
+    def seed.to_str; 'DATA' end
+    assert_equal 'DATA', OpenSSL::Random.seed(seed)
+    assert_equal OpenSSL::Random, OpenSSL::Random.random_add(seed, 1)
+
+    assert_raise(TypeError) { OpenSSL::Random.seed(1) }
+    assert_raise(TypeError) { OpenSSL::Random.seed(nil) }
+    assert_raise(TypeError) { OpenSSL::Random.random_add(1, 0.0) }
+  end
+
   def test_stubs
     OpenSSL::Random.random_add('42', :entropy)
     OpenSSL::Random.egd('hello.rb')

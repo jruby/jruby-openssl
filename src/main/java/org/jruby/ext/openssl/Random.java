@@ -229,12 +229,13 @@ public class Random {
     @JRubyMethod(meta = true) // seed(str) -> str
     public static IRubyObject seed(final ThreadContext context,
         final IRubyObject self, IRubyObject str) {
-        seedImpl(context, (RubyModule) self, str);
-        return str;
+        final RubyString seed = str.convertToString();
+        seedImpl(context, (RubyModule) self, seed);
+        return seed;
     }
 
-    private static void seedImpl(ThreadContext context, final RubyModule Random, final IRubyObject str) {
-        final byte[] seed = str.asString().getBytes();
+    private static void seedImpl(ThreadContext context, final RubyModule Random, final RubyString str) {
+        final byte[] seed = str.getBytes();
         final Holder holder = retrieveHolder(Random);
 
         try {
@@ -263,7 +264,7 @@ public class Random {
     @JRubyMethod(meta = true, name = { "random_add", "add" }) // random_add(str, entropy) -> self
     public static IRubyObject random_add(final ThreadContext context,
         final IRubyObject self, IRubyObject str, IRubyObject entropy) {
-        seedImpl(context, (RubyModule) self, str); // simply ignoring _entropy_ hint
+        seedImpl(context, (RubyModule) self, str.convertToString()); // simply ignoring _entropy_ hint
         return self;
     }
 
