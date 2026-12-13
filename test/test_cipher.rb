@@ -482,6 +482,34 @@ class TestCipher < TestCase
     assert_equal data, pt
   end
 
+  def test_string_and_integer_conversion
+    str = ->(s) { o = Object.new; o.define_singleton_method(:to_str) { s }; o }
+    key, iv = "0123456789abcdef", "0123456789ab"
+
+    c = OpenSSL::Cipher.new("AES-128-GCM").encrypt
+    c.key = key; c.iv = iv; c.auth_data = "aad"
+    ct = c.update("hello world") + c.final
+    tag = c.auth_tag
+
+    d = OpenSSL::Cipher.new(str.("AES-128-GCM")).decrypt
+    d.key = str.(key); d.iv = str.(iv); d.auth_data = str.("aad"); d.auth_tag = str.(tag)
+    assert_equal "hello world", d.update(str.(ct)) + d.final
+
+    zero = Object.new
+    def zero.to_int; 0 end
+    c = OpenSSL::Cipher.new("AES-128-ECB").encrypt
+    c.key = key; c.padding = zero
+    assert_raise(OpenSSL::Cipher::CipherError) { c.update("x" * 15); c.final } # padding disabled
+
+    c = OpenSSL::Cipher.new("AES-128-CBC").encrypt
+    assert_raise(TypeError) { OpenSSL::Cipher.new(:aes_128_cbc) }
+    assert_raise(TypeError) { c.key = 1 }
+    assert_raise(TypeError) { c.iv = nil }
+    c.key = key; c.iv = key
+    assert_raise(TypeError) { c.update(1) }
+    assert_raise(TypeError) { c.padding = nil }
+  end
+
   # Workaround from rubyzip (hainesr/rubyzip@3567ff4) which added `cipher.final`
   # after block-by-block decryption on JRuby; with our fix this workaround should
   # remain harmless final should return empty on both platforms

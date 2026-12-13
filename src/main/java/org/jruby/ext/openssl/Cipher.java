@@ -774,7 +774,7 @@ public class Cipher extends RubyObject {
 
     @JRubyMethod(required = 1, visibility = Visibility.PRIVATE)
     public IRubyObject initialize(final ThreadContext context, final IRubyObject name) {
-        initializeImpl(context.runtime, name.toString());
+        initializeImpl(context.runtime, name.convertToString().toString());
         return this;
     }
 
@@ -868,15 +868,7 @@ public class Cipher extends RubyObject {
 
     @JRubyMethod(name = "key=", required = 1)
     public IRubyObject set_key(final ThreadContext context, final IRubyObject key) {
-        final ByteList keyBytes;
-        try {
-            keyBytes = key.asString().getByteList();
-        }
-        catch (Exception e) {
-            final Ruby runtime = context.runtime;
-            LOG.debugStack(runtime, null, e);
-            throw newCipherError(runtime, e);
-        }
+        final ByteList keyBytes = key.convertToString().getByteList();
         if ( keyBytes.getRealSize() != keyLength ) { // reject too-short and too-long (OpenSSL >= 2.0)
             throw context.runtime.newArgumentError("key must be " + keyLength + " bytes");
         }
@@ -890,15 +882,7 @@ public class Cipher extends RubyObject {
 
     @JRubyMethod(name = "iv=", required = 1)
     public IRubyObject set_iv(final ThreadContext context, final IRubyObject iv) {
-        final ByteList ivBytes;
-        try {
-            ivBytes = iv.asString().getByteList();
-        }
-        catch (Exception e) {
-            final Ruby runtime = context.runtime;
-            LOG.debugStack(runtime, null, e);
-            throw newCipherError(runtime, e);
-        }
+        final ByteList ivBytes = iv.convertToString().getByteList();
         // reject too-short and too-long (OpenSSL >= 2.0); for AEAD ivLength tracks iv_len=
         if ( ivBytes.getRealSize() != ivLength ) {
             throw context.runtime.newArgumentError("iv must be " + ivLength + " bytes");
@@ -940,12 +924,12 @@ public class Cipher extends RubyObject {
              * We deprecated the arguments for this method, but we decided
              * keeping this behaviour for backward compatibility.
              */
-            byte[] pass = args[0].asString().getBytes();
+            byte[] pass = args[0].convertToString().getBytes();
             byte[] iv = null;
 
             if ( args.length > 1 && ! args[1].isNil() ) {
                 runtime.getWarnings().warning(ID.MISCELLANEOUS, "key derivation by " + getMetaClass().getRealClass().getName() + "#encrypt is deprecated; use " + getMetaClass().getRealClass().getName() + "::pkcs5_keyivgen instead");
-                iv = args[1].asString().getBytes();
+                iv = args[1].convertToString().getBytes();
                 if (iv.length > this.ivLength) {
                     byte[] iv2 = new byte[this.ivLength];
                     System.arraycopy(iv, 0, iv2, 0, this.ivLength);
@@ -1049,13 +1033,13 @@ public class Cipher extends RubyObject {
         final Ruby runtime = context.runtime;
         Arity.checkArgumentCount(runtime, args, 1, 4);
 
-        byte[] pass = args[0].asString().getBytes();
+        byte[] pass = args[0].convertToString().getBytes();
         byte[] salt = null;
         int iter = 2048;
         IRubyObject vdigest = context.nil;
         if ( args.length > 1 ) {
             if ( args[1] != context.nil ) {
-                salt = args[1].asString().getBytes();
+                salt = args[1].convertToString().getBytes();
             }
             if ( args.length > 2 ) {
                 if ( args[2] != context.nil ) {
@@ -1077,7 +1061,7 @@ public class Cipher extends RubyObject {
             final String algorithm;
             if ( vdigest.isNil() ) algorithm = "MD5";
             else {
-                algorithm = (vdigest instanceof Digest) ? ((Digest) vdigest).getAlgorithm() : vdigest.asJavaString();
+                algorithm = (vdigest instanceof Digest) ? ((Digest) vdigest).getAlgorithm() : vdigest.convertToString().toString();
             }
             final MessageDigest digest = Digest.getDigest(runtime, algorithm);
             KeyAndIv result = evpBytesToKey(keyLength, ivLength, digest, salt, pass, iter);
@@ -1203,7 +1187,7 @@ public class Cipher extends RubyObject {
         checkCipherNotNull(runtime);
         checkAuthTag(runtime);
 
-        final ByteList data = arg.asString().getByteList();
+        final ByteList data = arg.convertToString().getByteList();
         final int length = data.getRealSize();
         if ( length == 0 ) {
             throw runtime.newArgumentError("data must not be empty");
@@ -1464,7 +1448,8 @@ public class Cipher extends RubyObject {
     public IRubyObject set_padding(IRubyObject padding) {
         final Ruby runtime = getRuntime();
         try {
-            updateCipher(name, padding.toString());
+            final String pad = padding instanceof RubyString ? padding.toString() : Integer.toString(RubyNumeric.num2int(padding));
+            updateCipher(name, pad);
             return padding;
         }
         catch (Throwable ex) {
@@ -1503,7 +1488,7 @@ public class Cipher extends RubyObject {
         if ( ! isAuthDataMode() ) {
             throw newCipherError(context.runtime, "authentication tag not supported by this cipher");
         }
-        final RubyString auth_tag = tag.asString();
+        final RubyString auth_tag = tag.convertToString();
         this.auth_tag = setByteListShared(auth_tag);
         return auth_tag;
     }
@@ -1543,7 +1528,7 @@ public class Cipher extends RubyObject {
         if ( ! isAuthDataMode() ) {
             throw newCipherError(context.runtime, "AEAD not supported by this cipher");
         }
-        final RubyString auth_data = data.asString();
+        final RubyString auth_data = data.convertToString();
         this.auth_data = setByteListShared(auth_data);
         return auth_data;
     }
