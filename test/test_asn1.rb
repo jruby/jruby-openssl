@@ -1487,6 +1487,22 @@ dPMQD5JX6g5HKnHFg2mZtoXQrWmJSn7p8GJK8yNTopEErA==
     assert_raise(TypeError) { OpenSSL::ASN1::Sequence.new([1]).to_der }
   end
 
+  def test_time_out_of_range
+    utc = OpenSSL::ASN1::UTCTime
+    assert_equal "\x17\x0D500101000000Z".b, utc.new(Time.utc(1950, 1, 1)).to_der
+    assert_equal "\x17\x0D491231235959Z".b, utc.new(Time.utc(2049, 12, 31, 23, 59, 59)).to_der
+    assert_raise(OpenSSL::ASN1::ASN1Error) { utc.new(Time.utc(1949, 12, 31, 23, 59, 59)).to_der }
+    assert_raise(OpenSSL::ASN1::ASN1Error) { utc.new(Time.utc(2050, 1, 1)).to_der }
+    assert_raise(OpenSSL::ASN1::ASN1Error) { utc.new(Time.utc(2050, 1, 1).to_i).to_der }
+
+    gen = OpenSSL::ASN1::GeneralizedTime
+    assert_equal "\x18\x0F19000101000000Z".b, gen.new(Time.utc(1900, 1, 1)).to_der
+    assert_equal "\x18\x0F99991231235959Z".b, gen.new(Time.utc(9999, 12, 31, 23, 59, 59)).to_der
+    assert_raise(OpenSSL::ASN1::ASN1Error) { gen.new(Time.utc(1899, 12, 31, 23, 59, 59)).to_der }
+    assert_raise(OpenSSL::ASN1::ASN1Error) { gen.new(Time.utc(10000, 1, 1)).to_der }
+    assert_raise(OpenSSL::ASN1::ASN1Error) { gen.new(2**47).to_der }
+  end
+
   private
 
   def B(ary)

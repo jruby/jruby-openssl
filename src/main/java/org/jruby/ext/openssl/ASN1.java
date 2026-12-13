@@ -33,6 +33,9 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.math.BigInteger;
 import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -2179,10 +2182,10 @@ public class ASN1 {
                 return ASN1Boolean.getInstance(val.isTrue());
             }
             if ( type == DERUTCTime.class ) {
-                return new DERUTCTime( toDate(context, val) );
+                return new DERUTCTime( toDate(context, val, 1950, 2049) );
             }
             if ( type == DERGeneralizedTime.class ) {
-                return new DERGeneralizedTime( toDate(context, val) );
+                return new DERGeneralizedTime( toDate(context, val, 1900, 9999) );
             }
             if ( ASN1Integer.class.isAssignableFrom(type) ) {
                 return new ASN1Integer( bigIntegerValue(context, val) );
@@ -2241,15 +2244,29 @@ public class ASN1 {
                 return new DERGraphicString( val.convertToString().getBytes() );
             }
 
-            LOG.debug(context.runtime, "toASN1Primitive could not handle class " + getMetaClass() + " and value: " + val.inspect() + " (" + val.getMetaClass() + ")");
+            LOG.debug(context.runtime, "toASN1Primitive could not handle class " +
+                    getMetaClass() + " and value: " + val.inspect() + " (" + val.getMetaClass() + ")");
             throw new UnsupportedOperationException("OpenSSL::ASN1Data#toASN1 (" + type + ") not implemented"); // should not happen
         }
 
-        private static Date toDate(final ThreadContext context, final IRubyObject val) {
-            if ( val instanceof RubyTime ) return ((RubyTime) val).getJavaDate();
-            // seconds since epoch as MRI's rb_Integer(time)
-            final IRubyObject secs = context.runtime.getKernel().callMethod(context, "Integer", val);
-            return new Date(RubyNumeric.num2long(secs) * 1000);
+        // year range OpenSSL ASN1_TIME_adj (UTCTime 1950-2049, GeneralizedTime 1900-9999)
+        private static Date toDate(ThreadContext context, IRubyObject val, final int minYear, final int maxYear) {
+            final Instant time;
+            if (val instanceof RubyTime) {
+                time = ((RubyTime) val).getJavaDate().toInstant();
+            } else { // seconds since epoch as MRI's rb_Integer(time)
+                final IRubyObject secs = context.runtime.getKernel().callMethod(context, "Integer", val);
+                try {
+                    time = Instant.ofEpochSecond(RubyNumeric.num2long(secs));
+                } catch (DateTimeException e) {
+                    throw newASN1Error(context.runtime, "time out of range");
+                }
+            }
+            final int year = time.atOffset(ZoneOffset.UTC).getYear();
+            if ( year < minYear || year > maxYear ) {
+                throw newASN1Error(context.runtime, "time out of range");
+            }
+            return new Date(time.toEpochMilli());
         }
 
         private static char[] toBMPChars(final ByteList string) {
