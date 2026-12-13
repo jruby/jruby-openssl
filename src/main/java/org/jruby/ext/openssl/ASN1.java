@@ -950,7 +950,8 @@ public class ASN1 {
         private static RubyString name(final ThreadContext context, IRubyObject value,
             final boolean longName) {
             final Ruby runtime = context.runtime;
-            final String oid = value.toString(); // name or oid
+            final RubyString str = value.convertToString();
+            final String oid = str.toString(); // name or oid
             Integer nid = null;
             try {
                 nid = ASN1.oid2nid(runtime, ASN1.getObjectID(runtime, oid));
@@ -960,7 +961,7 @@ public class ASN1 {
                 String val = longName ? nid2ln(runtime, nid) : nid2sn(runtime, nid);
                 if ( val != null ) return runtime.newString(val);
             }
-            return value.asString();
+            return str;
         }
 
     } // ObjectId
@@ -1165,7 +1166,7 @@ public class ASN1 {
     static IRubyObject decodeImpl(final ThreadContext context,
         final RubyModule ASN1, IRubyObject obj) throws IOException, IllegalArgumentException {
         obj = to_der_if_possible(context, obj);
-        BytesInputStream in = new BytesInputStream( obj.asString().getByteList() );
+        BytesInputStream in = new BytesInputStream( obj.convertToString().getByteList() );
         final IRubyObject decoded = decodeImpl(context, ASN1, in);
         if ( in.available() > 0 ) {
             final int read = in.readCount();
@@ -1406,7 +1407,7 @@ public class ASN1 {
                                          IRubyObject obj) {
         obj = to_der_if_possible(context, obj);
 
-        BytesInputStream in = new BytesInputStream( obj.asString().getByteList() );
+        BytesInputStream in = new BytesInputStream( obj.convertToString().getByteList() );
         final RubyModule ASN1 = _ASN1(context.runtime);
         final RubyArray arr = context.runtime.newArray();
         while ( in.available() > 0 ) {
@@ -1430,7 +1431,7 @@ public class ASN1 {
                                        IRubyObject arg, Block block) {
         arg = to_der_if_possible(context, arg);
 
-        final ByteList byteList = arg.asString().getByteList();
+        final ByteList byteList = arg.convertToString().getByteList();
         final byte[] bytes = byteList.unsafeBytes();
         final int begin = byteList.getBegin();
         final int length = byteList.getRealSize();
@@ -2178,16 +2179,10 @@ public class ASN1 {
                 return ASN1Boolean.getInstance(val.isTrue());
             }
             if ( type == DERUTCTime.class ) {
-                if ( val instanceof RubyTime ) {
-                    return new DERUTCTime(((RubyTime) val).getJavaDate());
-                }
-                return DERUTCTime.getInstance( val.asString().getBytes() );
+                return new DERUTCTime( toDate(context, val) );
             }
             if ( type == DERGeneralizedTime.class ) {
-                if ( val instanceof RubyTime ) {
-                    return new DERGeneralizedTime(((RubyTime) val).getJavaDate());
-                }
-                return DERGeneralizedTime.getInstance( val.asString().getBytes() );
+                return new DERGeneralizedTime( toDate(context, val) );
             }
             if ( ASN1Integer.class.isAssignableFrom(type) ) {
                 return new ASN1Integer( bigIntegerValue(context, val) );
@@ -2196,14 +2191,14 @@ public class ASN1 {
                 return new ASN1Enumerated( bigIntegerValue(context, val) );
             }
             if ( ASN1OctetString.class.isAssignableFrom(type) ) {
-                return new DEROctetString( val.asString().getBytes() );
+                return new DEROctetString( val.convertToString().getBytes() );
             }
             if ( type == DERBitString.class ) {
-                final byte[] data = val.asString().getBytes();
+                final byte[] data = val.convertToString().getBytes();
                 int padBits = 0;
                 IRubyObject unused_bits = getInstanceVariable("@unused_bits");
                 if (unused_bits != null) {
-                    padBits = unused_bits.convertToInteger("to_i").getIntValue();
+                    padBits = RubyNumeric.num2int(unused_bits);
                 }
                 try {
                     return new DERBitString(data, padBits);
@@ -2212,42 +2207,49 @@ public class ASN1 {
                 }
             }
             if ( type == DERIA5String.class ) {
-                return new DERIA5String( val.asString().toString() );
+                return new DERIA5String( val.convertToString().toString() );
             }
             if ( type == DERUTF8String.class ) {
-                return new DERUTF8String( val.asString().toString() );
+                return new DERUTF8String( val.convertToString().toString() );
             }
             if ( type == DERBMPString.class ) {
-                return new DERBMPString(new String(toBMPChars(val.asString().getByteList())));
+                return new DERBMPString(new String(toBMPChars(val.convertToString().getByteList())));
             }
             if ( type == DERUniversalString.class ) {
-                return new DERUniversalString( val.asString().getBytes() );
+                return new DERUniversalString( val.convertToString().getBytes() );
             }
 
             if ( type == DERGeneralString.class ) {
-                return new DERGeneralString( val.asString().toString() );
+                return new DERGeneralString( val.convertToString().toString() );
             }
             if ( type == DERVisibleString.class ) {
-                return new DERVisibleString( val.asString().toString() );
+                return new DERVisibleString( val.convertToString().toString() );
             }
             if ( type == DERNumericString.class ) {
-                return new DERNumericString( val.asString().toString() );
+                return new DERNumericString( val.convertToString().toString() );
             }
             if ( type == DERPrintableString.class ) {
-                return new DERPrintableString( val.asString().toString() );
+                return new DERPrintableString( val.convertToString().toString() );
             }
             if ( type == DERT61String.class ) {
-                return new DERT61String( val.asString().toString() );
+                return new DERT61String( val.convertToString().toString() );
             }
             if ( type == DERVideotexString.class ) {
-                return new DERVideotexString( val.asString().getBytes() );
+                return new DERVideotexString( val.convertToString().getBytes() );
             }
             if ( type == DERGraphicString.class ) {
-                return new DERGraphicString( val.asString().getBytes() );
+                return new DERGraphicString( val.convertToString().getBytes() );
             }
 
             LOG.debug(context.runtime, "toASN1Primitive could not handle class " + getMetaClass() + " and value: " + val.inspect() + " (" + val.getMetaClass() + ")");
             throw new UnsupportedOperationException("OpenSSL::ASN1Data#toASN1 (" + type + ") not implemented"); // should not happen
+        }
+
+        private static Date toDate(final ThreadContext context, final IRubyObject val) {
+            if ( val instanceof RubyTime ) return ((RubyTime) val).getJavaDate();
+            // seconds since epoch as MRI's rb_Integer(time)
+            final IRubyObject secs = context.runtime.getKernel().callMethod(context, "Integer", val);
+            return new Date(RubyNumeric.num2long(secs) * 1000);
         }
 
         private static char[] toBMPChars(final ByteList string) {
