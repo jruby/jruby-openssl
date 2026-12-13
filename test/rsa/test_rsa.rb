@@ -89,6 +89,16 @@ class TestRSA < TestCase
     assert_not_nil key2.d
   end
 
+  def test_s_generate_exponent_conversion
+    omit_on_fips 'RSA-512 key generation is not FIPS-approved'
+    # MRI converts the exponent with String() for EVP_PKEY_CTX_ctrl_str
+    [OpenSSL::BN.new(3), '3', '0x3'].each do |exp|
+      assert_equal 3, OpenSSL::PKey::RSA.generate(512, exp).e
+    end
+    assert_equal 3, OpenSSL::PKey::RSA.new(512, OpenSSL::BN.new(3)).e
+    assert_raise(OpenSSL::PKey::PKeyError) { OpenSSL::PKey::RSA.generate(512, 'x') }
+  end
+
   # TODO: not implemented properly
   # def test_new_break
   #   assert_nil(OpenSSL::PKey::RSA.new(1024) { break })

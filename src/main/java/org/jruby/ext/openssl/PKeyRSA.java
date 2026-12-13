@@ -74,10 +74,10 @@ import org.bouncycastle.pkcs.jcajce.JcaPKCS8EncryptedPrivateKeyInfoBuilder;
 import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder;
 import org.jruby.Ruby;
 import org.jruby.RubyClass;
-import org.jruby.RubyBignum;
 import org.jruby.RubyBoolean;
 import org.jruby.RubyFixnum;
 import org.jruby.RubyHash;
+import org.jruby.RubyInteger;
 import org.jruby.RubyModule;
 import org.jruby.RubyNumeric;
 import org.jruby.RubyString;
@@ -216,14 +216,23 @@ public class PKeyRSA extends PKey {
         final Ruby runtime = self.getRuntime();
         BigInteger exp = RSAKeyGenParameterSpec.F4;
         if ( Arity.checkArgumentCount(runtime, args, 1, 2) == 2 ) {
-            if (args[1] instanceof RubyFixnum) {
-                exp = BigInteger.valueOf(RubyNumeric.num2long(args[1]));
-            } else {
-                exp = ((RubyBignum) args[1]).getValue();
-            }
+            exp = toExponent(context, args[1]);
         }
         final int keySize = RubyNumeric.fix2int(args[0]);
         return rsaGenerate(context, new PKeyRSA(runtime, (RubyClass) self), keySize, exp);
+    }
+
+    // MRI passes String(exp) to EVP_PKEY_CTX_ctrl_str parsed as BN_asc2bn (decimal or 0x hex prefix)
+    private static BigInteger toExponent(final ThreadContext context, final IRubyObject exp) {
+        if (exp instanceof RubyInteger) return ((RubyInteger) exp).getBigIntegerValue();
+        if (exp instanceof BN) return ((BN) exp).getValue();
+        final String str = context.runtime.getKernel().callMethod(context, "String", exp).toString();
+        final boolean hex = str.startsWith("0x") || str.startsWith("0X");
+        final int radix = hex ? 16 : 10;
+        final int beg = hex ? 2 : 0; int end = beg;
+        while (end < str.length() && Character.digit(str.charAt(end), radix) >= 0) end++;
+        if (end == beg) throw PKey.newPKeyError(context.runtime, "invalid public exponent: " + str);
+        return new BigInteger(str.substring(beg, end), radix);
     }
 
     static PKeyRSA generateImpl(final ThreadContext context, PKeyRSA rsa, int keySize, BigInteger exp)
@@ -273,7 +282,7 @@ public class PKeyRSA extends PKey {
             int keySize = RubyNumeric.fix2int((RubyFixnum) arg);
             BigInteger exp = RSAKeyGenParameterSpec.F4;
             if (arg1 != null && !arg1.isNil()) {
-                exp = BigInteger.valueOf(RubyNumeric.num2long(arg1));
+                exp = toExponent(context, arg1);
             }
             return rsaGenerate(context, this, keySize, exp);
         }
