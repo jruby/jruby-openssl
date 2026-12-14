@@ -35,6 +35,7 @@ import org.jruby.RubyString;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.ext.openssl.log.Logger;
 import org.jruby.ext.openssl.shim.PKeyShim;
+import org.jruby.runtime.Block;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
 
@@ -241,7 +242,7 @@ public class PKeyXDH extends PKey {
     public RubyString to_pem(ThreadContext context, final IRubyObject[] args) {
         final Ruby runtime = context.runtime;
         try {
-            if (privateKey != null) return private_to_pem(context, args);
+            if (privateKey != null) return private_to_pem(context, args, Block.NULL_BLOCK);
             if (publicKey != null) return public_to_pem(context);
             throw newPKeyError(runtime, "no key set");
         }

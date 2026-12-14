@@ -908,7 +908,7 @@ public final class PKeyEC extends PKey {
     }
 
     @Override
-    public RubyString private_to_der(ThreadContext context, final IRubyObject[] args) {
+    public RubyString private_to_der(ThreadContext context, final IRubyObject[] args, final Block block) {
         final Ruby runtime = context.runtime;
         if (args.length > 0) {
             throw newECError(runtime, "encryption not supported for EC private key export");
@@ -978,17 +978,21 @@ public final class PKeyEC extends PKey {
     }
 
     @Override
-    @JRubyMethod(name = "to_pem", alias = "export", rest = true)
     public RubyString to_pem(ThreadContext context, final IRubyObject[] args) {
+        return to_pem(context, args, Block.NULL_BLOCK);
+    }
+
+    @JRubyMethod(name = "to_pem", alias = "export", rest = true)
+    public RubyString to_pem(ThreadContext context, final IRubyObject[] args, final Block block) {
         Arity.checkArgumentCount(context.runtime, args, 0, 2);
 
-        CipherSpec spec = null; char[] passwd = null;
-        if ( args.length > 0 ) {
-            spec = cipherSpec( args[0] );
-            if ( args.length > 1 ) passwd = password(context, args[1], null);
-        }
-
         if (privateKey == null) return public_to_pem(context);
+
+        CipherSpec spec = null; char[] passwd = null;
+        if ( args.length > 0 && ! args[0].isNil() ) { // nil cipher exports unencrypted (as MRI)
+            spec = cipherSpec( args[0] );
+            passwd = exportPassword(context, args, block);
+        }
 
         try {
             final StringWriter writer = new StringWriter();
@@ -1004,6 +1008,8 @@ public final class PKeyEC extends PKey {
             return RubyString.newString(context.runtime, writer.getBuffer());
         } catch (IOException ex) {
             throw newECError(context.runtime, ex.getMessage(), ex);
+        } finally {
+            StringHelper.clearChars(passwd);
         }
     }
 
@@ -1257,21 +1263,13 @@ public final class PKeyEC extends PKey {
             return this;
         }
 
-        @JRubyMethod(name = { "to_pem" }, alias = "export", rest = true)
-        public RubyString to_pem(final ThreadContext context, final IRubyObject[] args) {
-            Arity.checkArgumentCount(context.runtime, args, 0, 2);
-
-            CipherSpec spec = null; char[] passwd = null;
-            if ( args.length > 0 ) {
-                spec = cipherSpec( args[0] );
-                if ( args.length > 1 ) passwd = password(context, args[1], null);
-            }
-
+        @JRubyMethod(name = "to_pem")
+        public RubyString to_pem(final ThreadContext context) {
             try {
                 final StringWriter writer = new StringWriter();
                 final ASN1ObjectIdentifier oid = getCurveOID(getCurveName())
                         .orElseThrow(() -> newECError(context.runtime, "invalid curve name: " + getCurveName()));
-                PEMInputOutput.writeECParameters(writer, oid, spec, passwd);
+                PEMInputOutput.writeECParameters(writer, oid, null, null);
                 return RubyString.newString(context.runtime, writer.getBuffer());
             }
             catch (IOException ex) {

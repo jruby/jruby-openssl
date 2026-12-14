@@ -26,7 +26,12 @@ package org.jruby.ext.openssl;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Locale;
 
 import org.joda.time.DateTime;
@@ -148,6 +153,33 @@ abstract class StringHelper {
     public static String[] split(final String string, final char separator) {
         final ArrayList<CharSequence> split = split((CharSequence) string, separator);
         return split.toArray( new String[ split.size() ] );
+    }
+
+    static char[] toPasswordChars(final ByteList byteList) {
+        return toPasswordChars(
+                byteList.getUnsafeBytes(), byteList.getBegin(), byteList.getRealSize(),
+                byteList.getEncoding().getCharset()
+        );
+    }
+
+    static char[] toPasswordChars(final byte[] bytes, final int offset, final int length, Charset charset) {
+        if (length == 0) return new char[0];
+
+        if (charset == null) charset = StandardCharsets.ISO_8859_1;
+
+        final ByteBuffer byteBuf = ByteBuffer.wrap(bytes, offset, length);
+        final CharBuffer charBuf = charset.decode(byteBuf);
+
+        final char[] result = new char[charBuf.remaining()];
+        charBuf.get(result);
+
+        if (charBuf.hasArray()) Arrays.fill(charBuf.array(), '\0');
+
+        return result;
+    }
+
+    static void clearChars(final char[] chars) {
+        if (chars != null && chars.length > 0) Arrays.fill(chars, '\0');
     }
 
 }

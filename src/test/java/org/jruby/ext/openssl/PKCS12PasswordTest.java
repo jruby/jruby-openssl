@@ -35,14 +35,14 @@ public class PKCS12PasswordTest {
     @Test
     public void asciiPassword() {
         byte[] bytes = "secret".getBytes(StandardCharsets.US_ASCII);
-        char[] result = PKCS12.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.US_ASCII);
+        char[] result = StringHelper.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.US_ASCII);
         assertArrayEquals(new char[] { 's', 'e', 'c', 'r', 'e', 't' }, result);
     }
 
     // C OpenSSL: empty password (pass = "")
     @Test
     public void emptyPassword() {
-        char[] result = PKCS12.toPasswordChars(new byte[0], 0, 0, StandardCharsets.UTF_8);
+        char[] result = StringHelper.toPasswordChars(new byte[0], 0, 0, StandardCharsets.UTF_8);
         assertNotNull(result);
         assertEquals(0, result.length);
     }
@@ -61,7 +61,7 @@ public class PKCS12PasswordTest {
         byte[] bytes = "caf\u00e9".getBytes(StandardCharsets.UTF_8);
         // UTF-8 encoding of é is 0xC3 0xA9 (2 bytes), so 5 bytes total
         assertEquals(5, bytes.length);
-        char[] result = PKCS12.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.UTF_8);
+        char[] result = StringHelper.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.UTF_8);
         assertArrayEquals(new char[] { 'c', 'a', 'f', '\u00e9' }, result);
     }
 
@@ -69,7 +69,7 @@ public class PKCS12PasswordTest {
     @Test
     public void nullCharsetFallsBackToLatin1() {
         byte[] bytes = new byte[] { (byte) 0xC0, (byte) 0xFF, (byte) 0x41 };
-        char[] result = PKCS12.toPasswordChars(bytes, 0, bytes.length, (Charset) null);
+        char[] result = StringHelper.toPasswordChars(bytes, 0, bytes.length, (Charset) null);
         assertEquals(3, result.length);
         assertEquals('\u00C0', result[0]); // 0xC0 -> U+00C0
         assertEquals('\u00FF', result[1]); // 0xFF -> U+00FF
@@ -80,7 +80,7 @@ public class PKCS12PasswordTest {
     @Test
     public void latin1Password() {
         byte[] bytes = new byte[] { 'p', 'a', (byte) 0xDF, (byte) 0xF1 }; // "paßñ"
-        char[] result = PKCS12.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.ISO_8859_1);
+        char[] result = StringHelper.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.ISO_8859_1);
         assertArrayEquals(new char[] { 'p', 'a', '\u00DF', '\u00F1' }, result);
     }
 
@@ -88,7 +88,7 @@ public class PKCS12PasswordTest {
     @Test
     public void offsetAndLength() {
         byte[] bytes = "XXhelloXX".getBytes(StandardCharsets.US_ASCII);
-        char[] result = PKCS12.toPasswordChars(bytes, 2, 5, StandardCharsets.US_ASCII);
+        char[] result = StringHelper.toPasswordChars(bytes, 2, 5, StandardCharsets.US_ASCII);
         assertArrayEquals(new char[] { 'h', 'e', 'l', 'l', 'o' }, result);
     }
 
@@ -96,18 +96,19 @@ public class PKCS12PasswordTest {
     @Test
     public void clearCharsZeroesArray() {
         char[] password = "secret".toCharArray();
-        PKCS12.clearChars(password);
+        StringHelper.clearChars(password);
         for (char c : password) {
             assertEquals('\0', c);
         }
+        StringHelper.clearChars(null);
     }
 
     // Returned array is independent — clearing it doesn't affect the source
     @Test
     public void returnedArrayIsACopy() {
         byte[] bytes = "test".getBytes(StandardCharsets.US_ASCII);
-        char[] result = PKCS12.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.US_ASCII);
-        PKCS12.clearChars(result);
+        char[] result = StringHelper.toPasswordChars(bytes, 0, bytes.length, StandardCharsets.US_ASCII);
+        StringHelper.clearChars(result);
         // Source bytes are unchanged
         assertEquals('t', (char) bytes[0]);
         assertEquals('e', (char) bytes[1]);
@@ -117,14 +118,14 @@ public class PKCS12PasswordTest {
     @Test
     public void passwordCharsCompatibleWithKeyStore() throws Exception {
         byte[] passBytes = "pkcs12pass".getBytes(StandardCharsets.UTF_8);
-        char[] passChars = PKCS12.toPasswordChars(passBytes, 0, passBytes.length, StandardCharsets.UTF_8);
+        char[] passChars = StringHelper.toPasswordChars(passBytes, 0, passBytes.length, StandardCharsets.UTF_8);
         try {
             // Verify the char[] works with Java KeyStore API
             java.security.KeyStore ks = java.security.KeyStore.getInstance("PKCS12");
             ks.load(null, passChars); // initialize empty store with our password
             // No exception means the password format is valid
         } finally {
-            PKCS12.clearChars(passChars);
+            StringHelper.clearChars(passChars);
         }
     }
 }

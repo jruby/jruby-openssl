@@ -808,6 +808,13 @@ class TestEC < TestCase
 #    end
 #  end
 
+  def test_group_to_pem
+    group = OpenSSL::PKey::EC::Group.new("prime256v1")
+    assert_match(/\A-----BEGIN EC PARAMETERS-----\n/, group.to_pem)
+    assert_raise(ArgumentError) { group.to_pem(nil) }
+    assert_raise(ArgumentError) { group.to_pem("aes-128-cbc", "password") }
+  end
+
   private
 
   def fips_approved_ec_curve?(curve)

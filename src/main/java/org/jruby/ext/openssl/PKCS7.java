@@ -427,8 +427,6 @@ public class PKCS7 extends RubyObject {
     @JRubyMethod(name = "cipher=")
     public IRubyObject set_cipher(IRubyObject obj) {
         final CipherSpec spec = PKey.cipherSpec(obj);
-        if (spec == null) throw newPKCS7Error(getRuntime(), "PKCS7_set_cipher");
-
         try {
             p7.setCipher(spec);
         }

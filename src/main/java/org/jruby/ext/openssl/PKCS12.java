@@ -27,10 +27,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
@@ -100,7 +96,6 @@ import org.jruby.runtime.ObjectAllocator;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.Visibility;
 import org.jruby.runtime.builtin.IRubyObject;
-import org.jruby.util.ByteList;
 
 import static org.jruby.ext.openssl.util.RubySupport.newError;
 import static org.jruby.ext.openssl.util.RubySupport.newString;
@@ -183,7 +178,7 @@ public class PKCS12 extends RubyObject {
             return OpenSSL.throwOperationErrorOrOriginal(runtime, e);
         }
         finally {
-            clearChars(password);
+            StringHelper.clearChars(password);
         }
 
         return this;
@@ -253,7 +248,7 @@ public class PKCS12 extends RubyObject {
             return OpenSSL.throwOperationErrorOrOriginal(runtime, e);
         }
         finally {
-            clearChars(password);
+            StringHelper.clearChars(password);
         }
         return context.nil;
     }
@@ -322,7 +317,7 @@ public class PKCS12 extends RubyObject {
             OpenSSL.throwOperationErrorOrOriginal(runtime, e);
         }
         finally {
-            clearChars(password);
+            StringHelper.clearChars(password);
         }
     }
 
@@ -712,38 +707,7 @@ public class PKCS12 extends RubyObject {
 
     static char[] toPasswordChars(final IRubyObject passwd) {
         if (passwd == null || passwd.isNil()) return new char[0];
-
-        final RubyString str = passwd.convertToString();
-        final ByteList byteList = str.getByteList();
-
-        return toPasswordChars(
-                byteList.getUnsafeBytes(), byteList.getBegin(), byteList.getRealSize(),
-                byteList.getEncoding().getCharset()
-        );
-    }
-
-    // Package-private for testing
-    static char[] toPasswordChars(final byte[] bytes, final int offset, final int length, Charset charset) {
-        if (length == 0) return new char[0];
-
-        if (charset == null) charset = StandardCharsets.ISO_8859_1;
-
-        final ByteBuffer byteBuf = ByteBuffer.wrap(bytes, offset, length);
-        final CharBuffer charBuf = charset.decode(byteBuf);
-
-        final char[] result = new char[charBuf.remaining()];
-        charBuf.get(result);
-
-        // Clear the decoder's intermediate buffer
-        if (charBuf.hasArray()) {
-            Arrays.fill(charBuf.array(), '\0');
-        }
-
-        return result;
-    }
-
-    static void clearChars(final char[] chars) {
-        if (chars.length > 0) Arrays.fill(chars, '\0');
+        return StringHelper.toPasswordChars(passwd.convertToString().getByteList());
     }
 
     private static RaiseException newPKCS12Error(final Ruby runtime, final Throwable e) {

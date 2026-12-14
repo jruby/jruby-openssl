@@ -415,20 +415,27 @@ public class PKeyDSA extends PKey {
     }
 
     @Override
-    @JRubyMethod(name = { "to_pem", "to_s" }, alias = "export", rest = true)
     public RubyString to_pem(final ThreadContext context, final IRubyObject[] args) {
-        Arity.checkArgumentCount(context.runtime, args, 0, 2);
+        return to_pem(context, args, Block.NULL_BLOCK);
+    }
 
-        CipherSpec spec = null; char[] passwd = null;
-        if ( args.length > 0 ) {
-            spec = cipherSpec( args[0] );
-            if ( args.length > 1 ) passwd = password(context, args[1], null);
-        }
+    @JRubyMethod(name = { "to_pem", "to_s" }, alias = "export", rest = true)
+    public RubyString to_pem(final ThreadContext context, final IRubyObject[] args, final Block block) {
+        Arity.checkArgumentCount(context.runtime, args, 0, 2);
 
         try {
             final StringWriter writer = new StringWriter();
             if ( privateKey != null ) {
-                PEMInputOutput.writeDSAPrivateKey(writer, privateKey, spec, passwd);
+                CipherSpec spec = null; char[] passwd = null;
+                if ( args.length > 0 && ! args[0].isNil() ) { // nil cipher exports unencrypted (as MRI)
+                    spec = cipherSpec( args[0] );
+                    passwd = exportPassword(context, args, block);
+                }
+                try {
+                    PEMInputOutput.writeDSAPrivateKey(writer, privateKey, spec, passwd);
+                } finally {
+                    StringHelper.clearChars(passwd);
+                }
             }
             else {
                 PEMInputOutput.writePublicKey(writer, publicKey);

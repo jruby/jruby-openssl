@@ -572,6 +572,61 @@ class TestRSA < TestCase
     assert_pkey_error { OpenSSL::PKey::RSA.new(exported, "wrong-but-long-enough-x") }
   end
 
+  def test_encrypted_export_cipher_and_password_conversion
+    rsa = Fixtures.pkey("rsa2048")
+    pass = "password-long-enough-for-fips"
+    cipher_name = Object.new; def cipher_name.to_str; "aes-128-cbc" end
+    pass_str = Object.new; pass_str.define_singleton_method(:to_str) { pass }
+
+    pem = rsa.private_to_pem(cipher_name, pass_str) # was exported unencrypted
+    assert_match(/\A-----BEGIN ENCRYPTED PRIVATE KEY-----/, pem)
+    assert_same_rsa rsa, OpenSSL::PKey.read(pem, pass)
+    assert_same_rsa rsa, OpenSSL::PKey.read(rsa.private_to_der("aes-128-cbc") { pass }, pass)
+    unless fips? # traditional encrypted PEM derives its key with MD5
+      assert_same_rsa rsa, OpenSSL::PKey.read(rsa.export(cipher_name, pass_str), pass)
+      assert_same_rsa rsa, OpenSSL::PKey.read(rsa.export("aes-128-cbc") { pass }, pass)
+    end
+    assert_match(/\A-----BEGIN RSA PRIVATE KEY-----/, rsa.export(nil, pass))
+
+    assert_raise(TypeError) { rsa.export(:"aes-128-cbc", pass) }
+    assert_raise(TypeError) { rsa.private_to_pem(nil) }
+    assert_raise(TypeError) { rsa.export("aes-128-cbc", 12345678) }
+    assert_raise(OpenSSL::OpenSSLError) { rsa.export("aes-128-cbc", "x" * 1025) }
+    assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_pem("aes-128-cbc") } unless $stdin.tty? # would prompt
+  end
+
+  def test_password_block_flag_and_nil_return
+    rsa = Fixtures.pkey("rsa2048")
+    pass = "password-long-enough-for-fips"
+
+    export_flag = nil
+    pem = rsa.private_to_pem("aes-128-cbc", &->(flag) { export_flag = flag; pass })
+    assert_equal true, export_flag
+
+    read_flag = nil
+    loaded = OpenSSL::PKey::RSA.new(pem, &->(flag) { read_flag = flag; pass })
+    assert_equal false, read_flag
+    assert_same_rsa rsa, loaded
+
+    unless fips?
+      trad_flag = nil
+      trad = rsa.export("aes-128-cbc", &->(flag) { trad_flag = flag; pass })
+      assert_equal true, trad_flag
+      assert_same_rsa rsa, OpenSSL::PKey::RSA.new(trad, pass)
+    end
+
+    # block returning nil must fail without falling through to a tty prompt
+    orig_stdin = $stdin
+    begin
+      tty = Object.new; def tty.tty?; true end
+      $stdin = tty
+      assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_pem("aes-128-cbc") { nil } }
+      assert_raise(OpenSSL::PKey::PKeyError) { rsa.export("aes-128-cbc") { nil } } unless fips?
+    ensure
+      $stdin = orig_stdin
+    end
+  end
+
   def test_RSAPrivateKey_encrypted
     omit_on_fips 'traditional encrypted PEM derives its key with MD5'
     rsa1024 = Fixtures.pkey("rsa1024")

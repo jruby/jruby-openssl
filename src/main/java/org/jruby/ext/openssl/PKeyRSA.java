@@ -507,20 +507,27 @@ public class PKeyRSA extends PKey {
     }
 
     @Override
-    @JRubyMethod(name = { "to_pem", "to_s" }, alias = "export", rest = true)
     public RubyString to_pem(ThreadContext context, final IRubyObject[] args) {
-        Arity.checkArgumentCount(context.runtime, args, 0, 2);
+        return to_pem(context, args, Block.NULL_BLOCK);
+    }
 
-        CipherSpec spec = null; char[] passwd = null;
-        if ( args.length > 0 ) {
-            spec = cipherSpec( args[0] );
-            if ( args.length > 1 ) passwd = password(context, args[1], null);
-        }
+    @JRubyMethod(name = { "to_pem", "to_s" }, alias = "export", rest = true)
+    public RubyString to_pem(ThreadContext context, final IRubyObject[] args, final Block block) {
+        Arity.checkArgumentCount(context.runtime, args, 0, 2);
 
         try {
             final StringWriter writer = new StringWriter();
             if (privateKey instanceof RSAPrivateCrtKey) {
-                PEMInputOutput.writeRSAPrivateKey(writer, (RSAPrivateCrtKey) privateKey, spec, passwd);
+                CipherSpec spec = null; char[] passwd = null;
+                if ( args.length > 0 && ! args[0].isNil() ) { // nil cipher exports unencrypted (as MRI)
+                    spec = cipherSpec( args[0] );
+                    passwd = exportPassword(context, args, block);
+                }
+                try {
+                    PEMInputOutput.writeRSAPrivateKey(writer, (RSAPrivateCrtKey) privateKey, spec, passwd);
+                } finally {
+                    StringHelper.clearChars(passwd);
+                }
             }
             else {
                 PEMInputOutput.writeRSAPublicKey(writer, publicKey);
@@ -551,7 +558,7 @@ public class PKeyRSA extends PKey {
     }
 
     @Override
-    public RubyString private_to_der(ThreadContext context, final IRubyObject[] args) {
+    public RubyString private_to_der(ThreadContext context, final IRubyObject[] args, final Block block) {
         Arity.checkArgumentCount(context.runtime, args, 0, 2);
         if (privateKey == null) {
             throw newRSAError(context.runtime, "private key is not available");
@@ -559,10 +566,10 @@ public class PKeyRSA extends PKey {
         CipherSpec spec = null; char[] passwd = null;
         if (args.length > 0) {
             spec = cipherSpec(args[0]);
-            if (args.length > 1) passwd = password(context, args[1], null);
+            passwd = exportPassword(context, args, block);
         }
         try {
-            if (spec != null && passwd != null) {
+            if (spec != null) {
                 final ASN1ObjectIdentifier cipherOid = osslNameToCipherOid(spec.getOsslName());
                 final OutputEncryptor encryptor = new JcePKCSPBEOutputEncryptorBuilder(cipherOid)
                         .setProvider(SecurityHelper.getSecurityProvider())
@@ -581,10 +588,13 @@ public class PKeyRSA extends PKey {
         catch (Throwable ex) {
             return throwOperationErrorOrOriginal(context.runtime, ex);
         }
+        finally {
+            StringHelper.clearChars(passwd);
+        }
     }
 
     @Override
-    public RubyString private_to_pem(ThreadContext context, final IRubyObject[] args) {
+    public RubyString private_to_pem(ThreadContext context, final IRubyObject[] args, final Block block) {
         Arity.checkArgumentCount(context.runtime, args, 0, 2);
         if (privateKey == null) {
             throw newRSAError(context.runtime, "private key is not available");
@@ -592,11 +602,11 @@ public class PKeyRSA extends PKey {
         CipherSpec spec = null; char[] passwd = null;
         if (args.length > 0) {
             spec = cipherSpec(args[0]);
-            if (args.length > 1) passwd = password(context, args[1], null);
+            passwd = exportPassword(context, args, block);
         }
         try {
             final StringWriter writer = new StringWriter();
-            if (spec != null && passwd != null) {
+            if (spec != null) {
                 final ASN1ObjectIdentifier cipherOid = osslNameToCipherOid(spec.getOsslName());
                 final OutputEncryptor encryptor = new JcePKCSPBEOutputEncryptorBuilder(cipherOid)
                         .setProvider(SecurityHelper.getSecurityProvider())
@@ -613,6 +623,9 @@ public class PKeyRSA extends PKey {
         }
         catch (OperatorCreationException | IOException e) {
             throw newRSAError(context.runtime, e.getMessage(), e);
+        }
+        finally {
+            StringHelper.clearChars(passwd);
         }
     }
 

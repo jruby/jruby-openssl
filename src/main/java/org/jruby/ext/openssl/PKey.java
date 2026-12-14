@@ -575,7 +575,7 @@ public abstract class PKey extends RubyObject {
      * Serializes the private key to DER-encoded PKCS#8 format
      */
     @JRubyMethod(name = "private_to_der", rest = true)
-    public RubyString private_to_der(ThreadContext context, IRubyObject[] args) {
+    public RubyString private_to_der(ThreadContext context, IRubyObject[] args, Block block) {
         final Ruby runtime = context.runtime;
         final PrivateKey privateKey = getPrivateKey();
         if (privateKey == null) {
@@ -591,7 +591,7 @@ public abstract class PKey extends RubyObject {
      * Serializes the private key to PEM-encoded PKCS#8 format
      */
     @JRubyMethod(name = "private_to_pem", rest = true)
-    public RubyString private_to_pem(ThreadContext context, IRubyObject[] args) {
+    public RubyString private_to_pem(ThreadContext context, IRubyObject[] args, Block block) {
         final Ruby runtime = context.runtime;
         final PrivateKey privateKey = getPrivateKey();
         if (privateKey == null) {
@@ -827,29 +827,45 @@ public abstract class PKey extends RubyObject {
         result.append('\n');
     }
 
+    // a Cipher or a cipher name as MRI's ossl_evp_cipher_fetch
     protected static CipherSpec cipherSpec(final IRubyObject cipher) {
-        Cipher obj = null;
-        if (cipher instanceof RubyString) {
+        final Cipher obj;
+        if (cipher instanceof Cipher) {
+            obj = (Cipher) cipher;
+        } else {
             final Ruby runtime = cipher.getRuntime();
             obj = new Cipher(runtime, _Cipher(runtime));
-            obj.initializeImpl(runtime, cipher.asString().toString());
-        } else if (cipher instanceof Cipher) {
-            obj = (Cipher) cipher;
+            obj.initializeImpl(runtime, cipher.convertToString().toString());
         }
-        if (obj != null) {
-            return new CipherSpec(obj.getCipherInstance(), obj.getName(), obj.getKeyLength() * 8);
+        return new CipherSpec(obj.getCipherInstance(), obj.getName(), obj.getKeyLength() * 8);
+    }
+
+    private static final int PEM_BUFSIZE = 1024;
+
+    protected static char[] password(final ThreadContext context, IRubyObject pass, final Block block) {
+        return password(context, pass, block, false);
+    }
+
+    protected static char[] password(final ThreadContext context, IRubyObject pass, final Block block, final boolean rwflag) {
+        if (pass != null && !pass.isNil()) { // argument takes precedence (instead of block)
+            final ByteList bytes = pass.convertToString().getByteList();
+            if (bytes.getRealSize() > PEM_BUFSIZE) {
+                throw newError(context.runtime, _OpenSSLError(context.runtime), "password must not be longer than " + PEM_BUFSIZE + " bytes");
+            }
+            return StringHelper.toPasswordChars(bytes);
+        }
+        if (block != null && block.isGiven()) {
+            return password(context, block.call(context, context.runtime.newBoolean(rwflag)), null, rwflag);
         }
         return null;
     }
 
-    protected static char[] password(final ThreadContext context, IRubyObject pass, final Block block) {
-        if (pass != null && !pass.isNil()) { // argument takes precedence (instead of block)
-            return pass.toString().toCharArray();
-        }
-        if (block != null && block.isGiven()) {
-            return password(context, block.call(context), null);
-        }
-        return null;
+    // password for an encrypted export: argument, block or a (tty) prompt, as MRI's ossl_pem_passwd_cb
+    protected static char[] exportPassword(final ThreadContext context, final IRubyObject[] args, final Block block) {
+        char[] passwd = password(context, args.length > 1 ? args[1] : null, block, true);
+        if (passwd == null && (block == null || !block.isGiven()) && ttySTDIN(context)) passwd = passwordPrompt(context);
+        if (passwd == null) throw newPKeyError(context.runtime, "password required for encrypted private key export");
+        return passwd;
     }
 
     protected static char[] passwordPrompt(final ThreadContext context) {
