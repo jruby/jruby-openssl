@@ -49,10 +49,8 @@ import org.jruby.Ruby;
 import org.jruby.RubyArray;
 import org.jruby.RubyClass;
 import org.jruby.RubyHash;
-import org.jruby.RubyInteger;
 import org.jruby.RubyModule;
 import org.jruby.RubyObject;
-import org.jruby.RubyString;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.exceptions.RaiseException;
 import org.jruby.ext.openssl.log.Logger;
@@ -67,7 +65,6 @@ import org.jruby.util.ByteList;
 import org.jruby.ext.openssl.impl.ASN1Registry;
 import static org.jruby.ext.openssl.X509Extension.*;
 import static org.jruby.ext.openssl.util.RubySupport.newString;
-import static org.jruby.ext.openssl.util.RubySupport.newStringFrozen;
 
 /**
  * OpenSSL::X509::ExtensionFactory
@@ -177,8 +174,8 @@ public class X509ExtensionFactory extends RubyObject {
                                      final IRubyObject value,
                                      IRubyObject critical) {
         final Ruby runtime = context.runtime;
-        final String oidString = oid.toString();
-        String valuex = value.toString();
+        String valuex = value.convertToString().toString(); // as MRI: value is converted before oid
+        final String oidString = oid.convertToString().toString();
         final ASN1ObjectIdentifier objectId;
         try {
             objectId = ASN1.getObjectID(runtime, oidString);
@@ -249,7 +246,7 @@ public class X509ExtensionFactory extends RubyObject {
             throw newExtensionError(runtime, oidString + " = " + valuex +
                     ": error in extension (name=" + oidString + ", value=" + valuex + ")");
         }
-        return newExtension(runtime, objectId, val, critical.isNil() ? null : critical.isTrue());
+        return newExtension(runtime, objectId, val, critical.isTrue());
     }
 
     private ASN1Encodable parseASN1ConfigValue(final ThreadContext context, final String value)
@@ -341,67 +338,6 @@ public class X509ExtensionFactory extends RubyObject {
         policy.add(ASN1.getObjectID(context.runtime, policyIdentifier[0]));
         if (qualifiers.size() > 0) policy.add(new DERSequence(qualifiers));
         return new DERSequence(new DERSequence(policy));
-    }
-
-    @JRubyMethod(rest = true)
-    public IRubyObject create_extension(final ThreadContext context, final IRubyObject[] args) {
-        if (args.length > 1) {
-            return create_ext(context, args);
-        }
-        final IRubyObject arg = args[0];
-        if (arg instanceof RubyArray) {
-            return create_ext_from_array(context, arg);
-        }
-        if (arg instanceof RubyHash) {
-            return create_ext_from_hash(context, arg);
-        }
-        if (arg instanceof RubyString) {
-            return create_ext_from_string(context, arg);
-        }
-        throw context.runtime.newArgumentError("unexpected argument: " + arg.inspect());
-    }
-
-    @JRubyMethod
-    public IRubyObject create_ext_from_array(final ThreadContext context, final IRubyObject arg) {
-        final RubyArray ary = (RubyArray) arg;
-        final int size = ary.size();
-        if ( size > 3 ) throw newExtensionError(context.runtime, "unexpected array form");
-        if ( size < 2 ) { // fail with appropriate ArgumentError
-            return size == 1 ? create_ext(context, ary.eltInternal(0)) : create_ext(context);
-        }
-        final IRubyObject critical = size == 3 ? ary.eltInternal(2) : context.fals;
-        return create_ext(context, ary.eltInternal(0), ary.eltInternal(1), critical);
-    }
-
-    @JRubyMethod
-    public IRubyObject create_ext_from_hash(final ThreadContext context, final IRubyObject arg) {
-        final RubyHash hash = (RubyHash) arg;
-        final Ruby runtime = context.runtime;
-        final IRubyObject oid = hash.op_aref(context, newStringFrozen(runtime, "oid"));
-        final IRubyObject value = hash.op_aref(context, newStringFrozen(runtime, "value"));
-        final IRubyObject critical = hash.op_aref(context, newStringFrozen(runtime, "critical"));
-        return create_ext(context, oid, value, critical);
-    }
-
-    // "oid = critical, value"
-    @JRubyMethod
-    public IRubyObject create_ext_from_string(final ThreadContext context, final IRubyObject arg) {
-        final RubyString str = (RubyString) arg;
-        final Ruby runtime = context.runtime;
-        RubyInteger i = str.index19(context, newString(runtime, new byte[]{'='})).convertToInteger("to_i");
-        final int ind = (int) i.getLongValue();
-        RubyString oid = (RubyString) str.substr19(runtime, 0, ind);
-        oid.strip_bang19(context);
-        final int len = (int) str.length19().getLongValue() - ind;
-        RubyString value = (RubyString) str.substr19(runtime, ind + 1, len);
-        value.lstrip_bang19(context);
-        IRubyObject critical = context.nil;
-        if (value.start_with_p(context, newString(runtime, critical__)).isTrue()) {
-            critical = runtime.newBoolean(true); // value[ 0, 'critical, '.length ] = ''
-            value.op_aset19(context, runtime.newFixnum(0), runtime.newFixnum(critical__.length), RubyString.newEmptyString(runtime));
-        }
-        value.strip_bang19(context);
-        return create_ext(context, oid, value, critical);
     }
 
     private DERBitString parseKeyUsage(final String oid, final String valuex) {
@@ -531,23 +467,55 @@ public class X509ExtensionFactory extends RubyObject {
     }
 
     private static DLSequence parseBasicConstrains(final String valuex) {
-        final String[] val = StringHelper.split(valuex, ',');
-        final ASN1EncodableVector vec = new ASN1EncodableVector();
-        for (int i = 0; i < val.length; i++) {
-            final String value = val[i] = val[i].trim();
-            if (value.length() > 3 && value.substring(0, 3).equalsIgnoreCase("CA:")) {
-                boolean isTrue = "true".equalsIgnoreCase(value.substring(3).trim());
-                vec.add(ASN1Boolean.getInstance(isTrue));
+        final String[] entries = StringHelper.split(valuex, ',');
+        boolean ca = false;
+        BigInteger pathlen = null;
+        for (int i = 0; i < entries.length; i++) {
+            final String entry = entries[i];
+            final int sep = entry.indexOf(':');
+            if (sep < 0) throw new IllegalArgumentException("invalid basicConstraints value: " + entry);
+            final String name = entry.substring(0, sep).trim();
+            final String val = entry.substring(sep + 1).trim();
+            if ("CA".equals(name)) {
+                ca = parseBasicConstraintsBool(val);
+            } else if ("pathlen".equals(name)) {
+                pathlen = parseBasicConstraintsPathlen(val);
+            } else {
+                throw new IllegalArgumentException("unknown basicConstraints option: " + name);
             }
         }
-        for (int i = 0; i < val.length; i++) {
-            final String value = val[i];
-            if (value.length() > 8 && value.substring(0, 8).equalsIgnoreCase("pathlen:")) {
-                int pathlen = Integer.parseInt(value.substring(8).trim());
-                vec.add(new ASN1Integer(BigInteger.valueOf(pathlen)));
-            }
-        }
+        final ASN1EncodableVector vec = new ASN1EncodableVector(2);
+        // cA is DEFAULT FALSE; DER omits default value
+        if (ca) vec.add(ASN1Boolean.TRUE);
+        if (pathlen != null) vec.add(new ASN1Integer(pathlen));
         return new DLSequence(vec);
+    }
+
+    private static boolean parseBasicConstraintsBool(final String val) {
+        switch (val) {
+            case "TRUE": case "true": case "YES": case "yes": case "Y": case "y":
+                return true;
+            case "FALSE": case "false": case "NO": case "no": case "N": case "n":
+                return false;
+            default:
+                throw new IllegalArgumentException("invalid CA value: " + val);
+        }
+    }
+
+    private static BigInteger parseBasicConstraintsPathlen(final String raw) {
+        if (raw.isEmpty() || raw.charAt(0) == '+') {
+            throw new IllegalArgumentException("invalid pathlen: " + raw);
+        }
+        final boolean neg = raw.charAt(0) == '-';
+        final String mag = neg ? raw.substring(1) : raw;
+        if (mag.length() > 2 && mag.charAt(0) == '0' && (mag.charAt(1) == 'x' || mag.charAt(1) == 'X')) {
+            if (mag.charAt(2) == '+' || mag.charAt(2) == '-') {
+                throw new IllegalArgumentException("invalid pathlen: " + raw);
+            }
+            final BigInteger val = new BigInteger(mag.substring(2), 16);
+            return neg ? val.negate() : val;
+        }
+        return new BigInteger(raw, 10);
     }
 
     private ASN1Sequence parseAuthorityKeyIdentifier(final ThreadContext context, final String valuex) {

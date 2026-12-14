@@ -29,6 +29,7 @@ package org.jruby.ext.openssl;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.Hashtable;
 import java.util.Map;
@@ -53,6 +54,7 @@ import org.bouncycastle.asn1.x500.AttributeTypeAndValue;
 import org.bouncycastle.asn1.x500.RDN;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x500.style.BCStyle;
+import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.CRLDistPoint;
 import org.bouncycastle.asn1.x509.DistributionPoint;
 import org.bouncycastle.asn1.x509.DistributionPointName;
@@ -116,7 +118,6 @@ public class X509Extension extends RubyObject {
         return _X509(runtime).getClass("Extension");
     }
 
-    static final byte[] critical__ = new byte[] { 'c','r','i','t','i','c','a','l',',',' ' };
 
     static X509Extension newExtension(final ThreadContext context,
         final String oid, final java.security.cert.X509Extension ext,
@@ -366,17 +367,27 @@ public class X509Extension extends RubyObject {
             }
 
             if ( oid.equals("2.5.29.19") ) { // basicConstraints
-                ASN1Sequence seq2 = (ASN1Sequence) ASN1.readObject( getRealValueEncoded() );
-                final ByteList val = new ByteList(32);
-                if (seq2.size() > 0) {
-                    val.append(CA_);
-                    ASN1Encodable obj0 = seq2.getObjectAt(0);
-                    final boolean bool = ((ASN1Boolean) obj0).isTrue();
-                    val.append( bool ? TRUE : FALSE );
+                // cA is DEFAULT FALSE (omitted in DER)
+                final byte[] enc = getRealValueEncoded();
+                final BasicConstraints constraints;
+                try {
+                    final ASN1Primitive obj = ASN1.readObject(enc);
+                    if (!(obj instanceof ASN1Sequence) || ((ASN1Sequence) obj).size() > 2) {
+                        return printableValue(runtime, enc);
+                    }
+                    constraints = BasicConstraints.getInstance(obj);
                 }
-                if (seq2.size() > 1) {
-                    val.append(", pathlen:".getBytes());
-                    val.append(seq2.getObjectAt(1).toString().getBytes());
+                catch (IOException | IllegalArgumentException | IllegalStateException e) {
+                    LOG.debugStack(runtime, null, e);
+                    return printableValue(runtime, enc);
+                }
+                final ByteList val = new ByteList(32);
+                val.append(CA_);
+                val.append(constraints.isCA() ? TRUE : FALSE);
+                final BigInteger pathlen = constraints.getPathLenConstraint();
+                if (pathlen != null) {
+                    val.append(ByteList.plain(", pathlen:"));
+                    val.append(ByteList.plain(pathlen.toString()));
                 }
                 return runtime.newString(val);
             }
@@ -748,6 +759,16 @@ public class X509Extension extends RubyObject {
             return runtime.newString(strVal);
         }
         return value.asString();
+    }
+
+    // OpenSSL ASN1_STRING_print fallback when extension decoding fails
+    private static RubyString printableValue(final Ruby runtime, final byte[] bytes) {
+        final ByteList out = new ByteList(bytes.length);
+        for (int i = 0; i < bytes.length; i++) {
+            final int b = bytes[i] & 0xff;
+            out.append((b > '~' || (b < ' ' && b != '\n' && b != '\r')) ? '.' : b);
+        }
+        return runtime.newString(out);
     }
 
     private static byte[] keyidBytes(ASN1Primitive keyid) throws IOException {

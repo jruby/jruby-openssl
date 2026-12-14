@@ -87,6 +87,91 @@ class TestX509Extension < TestCase
     assert_equal 'CA:FALSE', ext.value
   end
 
+  def test_extension_factory_create_extension_forms
+    ef = OpenSSL::X509::ExtensionFactory.new
+    exts = [
+      ef.create_extension('basicConstraints = CA:FALSE'),
+      ef.create_extension(['basicConstraints', 'CA:FALSE']),
+      ef.create_extension('oid' => 'basicConstraints', 'value' => 'CA:FALSE'),
+      ef.create_extension('basicConstraints', 'CA:FALSE', nil)
+    ]
+    exts.each do |ext|
+      assert_equal ['basicConstraints', 'CA:FALSE', false], ext.to_a
+      assert_equal "0\t\x06\x03U\x1D\x13\x04\x020\x00".b, ext.to_der # DEFAULT FALSE cA is omitted
+    end
+    ext = ef.create_extension('basicConstraints = critical, CA:FALSE, pathlen:1')
+    assert_equal ['basicConstraints', 'CA:FALSE, pathlen:1', true], ext.to_a
+
+    name = Object.new
+    def name.to_str; 'basicConstraints' end
+    value = Object.new
+    def value.to_str; 'CA:TRUE' end
+    assert_equal ['basicConstraints', 'CA:TRUE', false], ef.create_ext(name, value).to_a
+
+    assert_raise(TypeError) { ef.create_ext('basicConstraints', 1) }
+    assert_raise(TypeError) { ef.create_ext(:basicConstraints, 'CA:FALSE') }
+    assert_raise(NoMethodError) { ef.create_extension(1) }
+    assert_raise(NoMethodError) { ef.create_ext_from_string(value) }
+  end
+
+  def test_basic_constraints_parsing
+    ef = OpenSSL::X509::ExtensionFactory.new
+
+    # repeated keys: last value wins and DER has at most [cA, pathLenConstraint]
+    ext = ef.create_ext('basicConstraints', 'CA:TRUE, CA:FALSE')
+    assert_equal ['basicConstraints', 'CA:FALSE', false], ext.to_a
+    assert_equal "0\t\x06\x03U\x1D\x13\x04\x020\x00".b, ext.to_der
+
+    ext = ef.create_ext('basicConstraints', 'CA:TRUE, CA:TRUE')
+    assert_equal ['basicConstraints', 'CA:TRUE', false], ext.to_a
+    assert_equal "0\f\x06\x03U\x1D\x13\x04\x050\x03\x01\x01\xFF".b, ext.to_der
+
+    ext = ef.create_ext('basicConstraints', 'CA:FALSE, pathlen:0, pathlen:1')
+    assert_equal ['basicConstraints', 'CA:FALSE, pathlen:1', false], ext.to_a
+    assert_equal "0\f\x06\x03U\x1D\x13\x04\x050\x03\x02\x01\x01".b, ext.to_der
+
+    ext = ef.create_ext('basicConstraints', 'CA:TRUE, pathlen:0, pathlen:2')
+    assert_equal ['basicConstraints', 'CA:TRUE, pathlen:2', false], ext.to_a
+
+    assert_equal 'CA:TRUE, pathlen:1', ef.create_ext('basicConstraints', 'pathlen:1, CA:TRUE').value
+    assert_equal 'CA:FALSE, pathlen:1', ef.create_ext('basicConstraints', 'pathlen:1').value
+    assert_equal 'CA:TRUE', ef.create_ext('basicConstraints', 'CA:yes').value
+    assert_equal 'CA:FALSE', ef.create_ext('basicConstraints', 'CA:N').value
+    assert_equal 'CA:TRUE, pathlen:16', ef.create_ext('basicConstraints', 'CA:TRUE, pathlen:0x10').value
+    assert_equal 'CA:TRUE, pathlen:-1', ef.create_ext('basicConstraints', 'CA:TRUE, pathlen:-1').value
+    assert_equal 'CA:TRUE, pathlen:99999999999999999999',
+      ef.create_ext('basicConstraints', 'CA:TRUE, pathlen:99999999999999999999').value
+
+    ['', 'CA:invalid', 'CA:', 'pathlen:', 'foo:bar', 'CA:FALSE,', 'CA:TRUE, pathlen:+1', 'CA:TRUE, pathlen:abc'].each do |bad|
+      assert_raise(OpenSSL::X509::ExtensionError, "expected ExtensionError for #{bad.inspect}") do
+        ef.create_ext('basicConstraints', bad)
+      end
+    end
+  end
+
+  def test_basic_constraints_malformed_value
+    build = lambda do |payload|
+      der = OpenSSL::ASN1::Sequence([
+        OpenSSL::ASN1::ObjectId('basicConstraints'),
+        OpenSSL::ASN1::OctetString(payload)
+      ]).to_der
+      OpenSSL::X509::Extension.new(der)
+    end
+
+    assert_equal '', build.call('').value
+    assert_equal 'garbage', build.call('garbage').value
+    assert_equal '0.......', build.call(
+      OpenSSL::ASN1::Sequence([OpenSSL::ASN1::Integer(1), OpenSSL::ASN1::Integer(2)]).to_der
+    ).value
+    assert_equal '0.......', build.call(
+      OpenSSL::ASN1::Sequence([OpenSSL::ASN1::Boolean(true), OpenSSL::ASN1::Boolean(true)]).to_der
+    ).value
+    assert_equal '0..........', build.call(
+      OpenSSL::ASN1::Sequence([OpenSSL::ASN1::Boolean(true), OpenSSL::ASN1::Integer(1), OpenSSL::ASN1::Integer(2)]).to_der
+    ).value
+    assert_equal '..*', build.call(OpenSSL::ASN1::Integer(42).to_der).value
+  end
+
   def test_to_a
     ext = OpenSSL::X509::Extension.new('1.1.1.1.1.1', 'foo')
     assert_equal [ '1.1.1.1.1.1', 'foo', false ], ext.to_a

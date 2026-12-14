@@ -137,7 +137,7 @@ abstract class StringHelper {
         final ArrayList<T> split = new ArrayList<T>(8); int last = 0;
         for ( int i = 0; i < string.length(); i++ ) {
             if ( string.charAt(i) == separator ) {
-                split.add( (T) string.subSequence(last, i) ); last = ++i;
+                split.add( (T) string.subSequence(last, i) ); last = i + 1;
             }
         }
         if ( last == 0 ) split.add(string); // split.isEmpty
