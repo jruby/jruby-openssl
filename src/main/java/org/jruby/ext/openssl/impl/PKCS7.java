@@ -557,6 +557,7 @@ public class PKCS7 {
      *
      */
     public void setCipher(CipherSpec cipher) throws PKCS7Exception {
+        if (this.data == null) throw new PKCS7Exception(F_PKCS7_SET_CIPHER, R_WRONG_CONTENT_TYPE);
         this.data.setCipher(cipher);
     }
 

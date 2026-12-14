@@ -897,6 +897,7 @@ module PKCS7Test
   # NOTE: based on MRI's test_pkcs7.rb
   class TestOpenSSL < TestCase
     def setup
+      super
       @rsa1024 = Fixtures.pkey('rsa1024')
       @rsa2048 = Fixtures.pkey('rsa2048')
       @ca_rsa2048 = OpenSSL::PKey::RSA.generate(2048)
@@ -1102,6 +1103,10 @@ module PKCS7Test
 
     def test_data_pkcs7_api
       p7 = OpenSSL::PKCS7.new
+      assert_raise(OpenSSL::PKCS7::PKCS7Error) { p7.cipher = 'aes-128-cbc' }
+      assert_raise(OpenSSL::PKCS7::PKCS7Error) { p7.cipher = OpenSSL::Cipher.new('aes-128-cbc') }
+      assert_raise(TypeError) { p7.cipher = nil }
+
       p7.type = :data
       p7.data = 'content'
 
