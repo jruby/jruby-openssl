@@ -585,6 +585,7 @@ class TestRSA < TestCase
     unless fips? # traditional encrypted PEM derives its key with MD5
       assert_same_rsa rsa, OpenSSL::PKey.read(rsa.export(cipher_name, pass_str), pass)
       assert_same_rsa rsa, OpenSSL::PKey.read(rsa.export("aes-128-cbc") { pass }, pass)
+      assert_pkey_error { rsa.export("rc4", pass) }
     end
     assert_match(/\A-----BEGIN RSA PRIVATE KEY-----/, rsa.export(nil, pass))
 

@@ -1065,7 +1065,11 @@ public class PEMInputOutput {
         final CipherSpec cipherSpec, final char[] passwd) throws IOException {
 
         final Cipher cipher = cipherSpec.getCipher();
-        final byte[] iv = new byte[cipher.getBlockSize()];
+        final int ivLen = cipher.getBlockSize();
+        if (ivLen < 8) { // traditional PEM needs >= 8-byte IV for KDF salt
+            throw new IOException("unsupported cipher: " + cipherSpec.getOsslName());
+        }
+        final byte[] iv = new byte[ivLen];
         secureRandom().nextBytes(iv);
         final byte[] salt = new byte[8];
         System.arraycopy(iv, 0, salt, 0, 8);
