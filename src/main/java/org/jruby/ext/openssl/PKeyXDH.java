@@ -240,15 +240,9 @@ public class PKeyXDH extends PKey {
 
     @Override
     public RubyString to_pem(ThreadContext context, final IRubyObject[] args) {
-        final Ruby runtime = context.runtime;
-        try {
-            if (privateKey != null) return private_to_pem(context, args, Block.NULL_BLOCK);
-            if (publicKey != null) return public_to_pem(context);
-            throw newPKeyError(runtime, "no key set");
-        }
-        catch (Exception e) {
-            throw newPKeyError(runtime, e.getMessage());
-        }
+        if (privateKey != null) return private_to_pem(context, args, Block.NULL_BLOCK);
+        if (publicKey != null) return public_to_pem(context);
+        throw newPKeyError(context.runtime, "no key set");
     }
 
     @Override
