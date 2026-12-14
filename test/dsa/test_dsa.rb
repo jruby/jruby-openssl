@@ -223,6 +223,53 @@ class TestDSA < TestCase
     }
   end
 
+  def test_encrypted_export_cipher_and_password_conversion
+    dsa = Fixtures.pkey("dsa2048")
+    pass = "password-long-enough-for-fips"
+    cipher_name = Object.new; def cipher_name.to_str; "aes-128-cbc" end
+    pass_str = Object.new; pass_str.define_singleton_method(:to_str) { pass }
+
+    unless fips? # traditional encrypted PEM derives its key with MD5
+      assert_same_dsa dsa, OpenSSL::PKey.read(dsa.export(cipher_name, pass_str), pass)
+      assert_same_dsa dsa, OpenSSL::PKey.read(dsa.export("aes-128-cbc") { pass }, pass)
+      assert_pkey_error { dsa.export("rc4", pass) }
+    end
+    plain = dsa.export(nil, pass)
+    assert_match(/\A-----BEGIN DSA PRIVATE KEY-----/, plain)
+    assert_same_dsa dsa, OpenSSL::PKey.read(plain)
+
+    assert_raise(TypeError) { dsa.export(:"aes-128-cbc", pass) }
+    assert_raise(TypeError) { dsa.export("aes-128-cbc", 12345678) }
+    assert_raise(OpenSSL::OpenSSLError) { dsa.export("aes-128-cbc", "x" * 1025) }
+    assert_pkey_error { dsa.export("aes-128-cbc") } unless $stdin.tty? # would prompt
+  end
+
+  def test_password_block_flag_and_nil_return
+    dsa = Fixtures.pkey("dsa2048")
+    pass = "password-long-enough-for-fips"
+
+    unless fips?
+      export_flag = nil
+      pem = dsa.export("aes-128-cbc", &->(flag) { export_flag = flag; pass })
+      assert_equal true, export_flag
+
+      read_flag = nil
+      loaded = OpenSSL::PKey::DSA.new(pem, &->(flag) { read_flag = flag; pass })
+      assert_equal false, read_flag
+      assert_same_dsa dsa, loaded
+    end
+
+    # block returning nil must fail without falling through to a tty prompt
+    orig_stdin = $stdin
+    begin
+      tty = Object.new; def tty.tty?; true end
+      $stdin = tty
+      assert_pkey_error { dsa.export("aes-128-cbc") { nil } } unless fips?
+    ensure
+      $stdin = orig_stdin
+    end
+  end
+
   def test_PUBKEY
     dsa512 = Fixtures.pkey("dsa512")
     asn1 = OpenSSL::ASN1::Sequence([

@@ -1120,6 +1120,47 @@ module PKCS7Test
       assert_raise(OpenSSL::PKCS7::PKCS7Error) { p7.cipher = 'aes-128-cbc' }
     end
 
+    def test_set_cipher
+      cipher_obj = OpenSSL::Cipher.new('aes-128-cbc')
+      cipher_str = Object.new; def cipher_str.to_str; 'aes-256-cbc' end
+
+      p7 = OpenSSL::PKCS7.new
+      assert_raise(OpenSSL::PKCS7::PKCS7Error) { p7.cipher = cipher_obj }
+      assert_raise(OpenSSL::PKCS7::PKCS7Error) { p7.cipher = cipher_str }
+
+      p7.type = :signed
+      assert_raise(OpenSSL::PKCS7::PKCS7Error) { p7.cipher = cipher_obj }
+
+      p7 = OpenSSL::PKCS7.new
+      p7.type = :enveloped
+      assert_raise(TypeError) { p7.cipher = nil }
+      assert_raise(TypeError) { p7.cipher = :'aes-128-cbc' }
+      assert_raise(TypeError) { p7.cipher = 123 }
+
+      assert_same cipher_obj, (p7.cipher = cipher_obj)
+      assert_same cipher_str, (p7.cipher = cipher_str)
+      assert_equal 'aes-128-cbc', (p7.cipher = 'aes-128-cbc')
+
+      unless fips? # RSA PKCS1.5 encryption disallowed
+        [[cipher_obj, 'AES-128-CBC'], [cipher_str, 'AES-256-CBC']].each do |cipher, expected_oid|
+          enc = OpenSSL::PKCS7.new
+          enc.type = :enveloped
+          enc.cipher = cipher
+          enc.add_recipient(OpenSSL::PKCS7::RecipientInfo.new(@ee1_cert))
+          enc.add_data("secret payload\n")
+
+          der = enc.to_der
+          parsed = OpenSSL::PKCS7.new(der)
+          assert_equal :enveloped, parsed.type
+          assert_equal [@ee1_cert.serial], parsed.recipients.map(&:serial)
+
+          asn1 = OpenSSL::ASN1.decode(der)
+          alg_oid = asn1.value[1].value[0].value[2].value[1].value[0].value
+          assert_equal expected_oid, alg_oid
+        end
+      end
+    end
+
     def test_certificates_and_crls_setters
       p7 = OpenSSL::PKCS7.new
       p7.type = :signed

@@ -673,6 +673,53 @@ class TestEC < TestCase
     }
   end
 
+  def test_encrypted_export_cipher_and_password_conversion
+    ec = Fixtures.pkey("p256")
+    pass = "password-long-enough-for-fips"
+    cipher_name = Object.new; def cipher_name.to_str; "aes-128-cbc" end
+    pass_str = Object.new; pass_str.define_singleton_method(:to_str) { pass }
+
+    unless fips? # traditional encrypted PEM derives its key with MD5
+      assert_same_ec ec, OpenSSL::PKey.read(ec.export(cipher_name, pass_str), pass)
+      assert_same_ec ec, OpenSSL::PKey.read(ec.export("aes-128-cbc") { pass }, pass)
+      assert_pkey_error { ec.export("rc4", pass) }
+    end
+    plain = ec.export(nil, pass)
+    assert_match(/\A-----BEGIN EC PRIVATE KEY-----/, plain)
+    assert_same_ec ec, OpenSSL::PKey.read(plain)
+
+    assert_raise(TypeError) { ec.export(:"aes-128-cbc", pass) }
+    assert_raise(TypeError) { ec.export("aes-128-cbc", 12345678) }
+    assert_raise(OpenSSL::OpenSSLError) { ec.export("aes-128-cbc", "x" * 1025) }
+    assert_pkey_error { ec.export("aes-128-cbc") } unless $stdin.tty? # would prompt
+  end
+
+  def test_password_block_flag_and_nil_return
+    ec = Fixtures.pkey("p256")
+    pass = "password-long-enough-for-fips"
+
+    unless fips?
+      export_flag = nil
+      pem = ec.export("aes-128-cbc", &->(flag) { export_flag = flag; pass })
+      assert_equal true, export_flag
+
+      read_flag = nil
+      loaded = OpenSSL::PKey::EC.new(pem, &->(flag) { read_flag = flag; pass })
+      assert_equal false, read_flag
+      assert_same_ec ec, loaded
+    end
+
+    # block returning nil must fail without falling through to a tty prompt
+    orig_stdin = $stdin
+    begin
+      tty = Object.new; def tty.tty?; true end
+      $stdin = tty
+      assert_pkey_error { ec.export("aes-128-cbc") { nil } } unless fips?
+    ensure
+      $stdin = orig_stdin
+    end
+  end
+
   def test_new_from_der
     omit_on_fips 'raw EC point construction is not supported under BC-FIPS approved-only mode'
 
