@@ -582,6 +582,9 @@ public class PKeyRSA extends PKey {
         catch (NoClassDefFoundError ex) {
             throw newRSAError(context.runtime, bcExceptionMessage(ex));
         }
+        catch (IllegalArgumentException ex) {
+            throw newPKeyError(context.runtime, ex);
+        }
         catch (OperatorCreationException | IOException ex) {
             throw newRSAError(context.runtime, ex);
         }
@@ -620,6 +623,9 @@ public class PKeyRSA extends PKey {
         }
         catch (NoClassDefFoundError e) {
             throw newRSAError(context.runtime, bcExceptionMessage(e));
+        }
+        catch (IllegalArgumentException e) {
+            throw newPKeyError(context.runtime, e);
         }
         catch (OperatorCreationException | IOException e) {
             throw newRSAError(context.runtime, e.getMessage(), e);

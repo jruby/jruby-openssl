@@ -592,6 +592,8 @@ class TestRSA < TestCase
     assert_raise(TypeError) { rsa.private_to_pem(nil) }
     assert_raise(TypeError) { rsa.export("aes-128-cbc", 12345678) }
     assert_raise(OpenSSL::OpenSSLError) { rsa.export("aes-128-cbc", "x" * 1025) }
+    assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_pem("aes-128-gcm", pass) }
+    assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_der("aes-128-gcm", pass) }
     assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_pem("aes-128-cbc") } unless $stdin.tty? # would prompt
   end
 
