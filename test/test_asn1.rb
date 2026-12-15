@@ -1429,6 +1429,14 @@ dPMQD5JX6g5HKnHFg2mZtoXQrWmJSn7p8GJK8yNTopEErA==
     assert_equal "\xE1\x80\x31\x80\x02\x01\x01\x00\x00\x00\x00".b, set.to_der
   end
 
+  def test_constructive_explicit_tagging_of_unknown_tag
+    [ false, true ].each do |indefinite|
+      cons = OpenSSL::ASN1::Constructive.new([OpenSSL::ASN1::Integer.new(1)], 16, :EXPLICIT)
+      cons.indefinite_length = indefinite
+      assert_raise(OpenSSL::ASN1::ASN1Error) { cons.to_der }
+    end
+  end
+
   def test_universal_asn1_data_constructed_bit
     seq_data = OpenSSL::ASN1::ASN1Data.new([OpenSSL::ASN1::Integer.new(1)], 16, :UNIVERSAL)
     assert_equal "\x30\x03\x02\x01\x01".b, seq_data.to_der
