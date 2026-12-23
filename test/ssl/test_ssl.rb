@@ -680,6 +680,221 @@ class TestSSL < TestCase
     end
   end
 
+  # connections sharing a context must only report their own verify_result
+
+  def test_verify_result_with_shared_context_after_hostname_mismatch
+    with_trusted_and_untrusted_server do |port, _untrusted_port|
+      assert_refused_verify_result_not_shared(OpenSSL::X509::V_ERR_HOSTNAME_MISMATCH, port, port, "b.example.com")
+    end
+  end
+
+  def test_verify_result_with_shared_context_after_untrusted_certificate
+    with_trusted_and_untrusted_server do |port, untrusted_port|
+      assert_refused_verify_result_not_shared(OpenSSL::X509::V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT, port, untrusted_port, "a.example.com")
+    end
+  end
+
+  def test_verify_result_with_shared_context_and_verify_none
+    with_trusted_and_untrusted_server do |port, untrusted_port|
+      [nil, :TLSv1_2, :TLSv1_3].each do |version|
+        ctx = new_client_context(version, OpenSSL::SSL::VERIFY_NONE)
+        # the last two resume a session (BC-JSSE does not with TLS 1.3)
+        results = [untrusted_port, port, untrusted_port, port].map do |server_port|
+          with_client(server_port, ctx) { |ssl| ssl.connect; assert_echo(ssl); ssl.verify_result }
+        end
+        expected = [OpenSSL::X509::V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT, OpenSSL::X509::V_OK] * 2
+        assert_equal expected, results, "version: #{version.inspect}"
+      end
+    end
+  end
+
+  # another connection verifies its server after this one did, but before this one is connected
+  def test_verify_result_with_shared_context_while_connecting
+    with_trusted_and_untrusted_server do |port, untrusted_port|
+      results = { port => OpenSSL::X509::V_OK, untrusted_port => OpenSSL::X509::V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT }
+      [nil, :TLSv1_2].product([port, untrusted_port]).each do |version, first_port|
+        verified = false
+        ctx = new_client_context(version, OpenSSL::SSL::VERIFY_NONE)
+        ctx.max_version = OpenSSL::SSL::TLS1_2_VERSION unless version
+        ctx.verify_callback = lambda { |ok, _store_ctx| verified = true; ok }
+
+        with_client(first_port, ctx) do |ssl|
+          connected = nil
+          until verified
+            connected = ssl.connect_nonblock(exception: false)
+            IO.select([ssl.to_io], nil, nil, 5) if connected == :wait_readable
+          end
+          with_client((results.keys - [first_port]).first, ctx) { |other| other.connect }
+          ssl.connect unless connected.equal?(ssl)
+          assert_equal results[first_port], ssl.verify_result, "version: #{version.inspect}"
+        end
+      end
+    end
+  end
+
+  def test_verify_result_with_shared_context_in_threads
+    with_trusted_and_untrusted_server do |port, untrusted_port|
+      [nil, :TLSv1_2].each do |version|
+        ctx = new_client_context(version, OpenSSL::SSL::VERIFY_NONE)
+        threads = [port, untrusted_port].cycle.first(4).map do |client_port|
+          Thread.new do
+            Array.new(7) { with_client(client_port, ctx, nil) { |ssl| ssl.connect; ssl.verify_result } }.uniq
+          end
+        end
+        expected = [ [OpenSSL::X509::V_OK], [OpenSSL::X509::V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT] ] * 2
+        assert_equal expected, threads.map(&:value), "version: #{version.inspect}"
+      end
+    end
+  end
+
+  def test_server_verify_result_with_shared_context_after_untrusted_client
+    results = Queue.new
+    server_proc = lambda { |ctx, ssl| results << ssl.verify_result; readwrite_loop(ctx, ssl) }
+
+    [nil, :TLSv1_2, :TLSv1_3].each do |version|
+      ctx_proc = proc { |ctx| ctx.ssl_version = version if version }
+      start_server0(PORT, OpenSSL::SSL::VERIFY_PEER, true, ctx_proc: ctx_proc, server_proc: server_proc) do |_server, port|
+        ctx = new_client_context(version, OpenSSL::SSL::VERIFY_NONE)
+        ctx.cert = issue_self_signed_cert
+        ctx.key = @svr_key
+        with_client(port, ctx) do |ssl|
+          assert_raise(OpenSSL::SSL::SSLError, Errno::ECONNRESET, Errno::EPIPE) { ssl.connect; assert_echo(ssl) }
+        end
+
+        with_client(port, new_client_context(version, OpenSSL::SSL::VERIFY_NONE)) do |ssl|
+          ssl.connect # without a certificate, which VERIFY_PEER allows
+          assert_echo(ssl)
+        end
+        assert_equal OpenSSL::X509::V_OK, results.pop, "version: #{version.inspect}"
+      end
+    end
+  end
+
+  # a (TLS 1.2) server can also present an untrusted certificate later, when it renegotiates
+  def test_verify_result_after_untrusted_certificate_when_renegotiating
+    unless jruby? && org.jruby.ext.openssl.SecurityHelper.getSSLContext('SSL').provider.name == 'SunJSSE'
+      return skip('needs SunJSSE, BC-JSSE does not renegotiate')
+    end
+
+    key_manager = Class.new(javax.net.ssl.X509ExtendedKeyManager) do
+      attr_accessor :cert, :key
+      def chooseServerAlias(key_type, _issuers, _socket); 'server' if key_type == 'RSA' end
+      def getCertificateChain(_alias); [ cert.to_java(java.security.cert.X509Certificate) ].to_java(java.security.cert.X509Certificate) end
+      def getPrivateKey(_alias); key.to_java(java.security.PrivateKey) end
+    end.new
+    key_manager.key = @svr_key
+    context = javax.net.ssl.SSLContext.getInstance('TLS')
+    context.init([ key_manager ].to_java(javax.net.ssl.KeyManager), [].to_java(javax.net.ssl.TrustManager), nil)
+    server = context.server_socket_factory.create_server_socket(0, 1, java.net.InetAddress.getByName('127.0.0.1'))
+    server_thread = Thread.new do
+      2.times do
+        begin
+          key_manager.cert = @svr_cert
+          socket = server.accept
+          socket.so_timeout = 5_000
+          socket.input_stream.read # handshake and wait for the client
+          key_manager.cert = issue_self_signed_cert
+          socket.add_handshake_completed_listener { |_event| socket.output_stream.write(1) }
+          socket.start_handshake
+          socket.input_stream.read
+        rescue java.io.IOException
+        ensure
+          socket&.close
+        end
+      end
+    end
+
+    [OpenSSL::SSL::VERIFY_PEER, OpenSSL::SSL::VERIFY_NONE].each do |verify_mode|
+      ctx = new_client_context(nil, verify_mode)
+      ctx.max_version = OpenSSL::SSL::TLS1_2_VERSION
+      with_client(server.local_port, ctx, nil) do |ssl| # no hostname, or it would resume the session
+        ssl.connect
+        assert_equal OpenSSL::X509::V_OK, ssl.verify_result
+        ssl.syswrite "a"
+        if verify_mode == OpenSSL::SSL::VERIFY_PEER
+          assert_raise_with_message(OpenSSL::SSL::SSLError, /certificate verify failed \(self.signed certificate\)/) { ssl.sysread(1) }
+        else
+          assert_equal "\x01", ssl.sysread(1)
+        end
+        assert_equal OpenSSL::X509::V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT, ssl.verify_result, "verify_mode: #{verify_mode}"
+      end
+    end
+  ensure
+    server&.close
+    server_thread&.join(5)
+  end
+
+  private
+
+  # NOTE: without a version it's SunJSSE, otherwise BC-JSSE (by default)
+  def new_client_context(version, verify_mode)
+    ctx = version ? OpenSSL::SSL::SSLContext.new(version) : OpenSSL::SSL::SSLContext.new
+    ctx.verify_mode = verify_mode
+    ctx.verify_hostname = true
+    ctx.cert_store = OpenSSL::X509::Store.new
+    ctx.cert_store.add_cert(@ca_cert)
+    ctx
+  end
+
+  def with_client(port, ctx, hostname = "a.example.com")
+    sock = TCPSocket.new("127.0.0.1", port)
+    ssl = OpenSSL::SSL::SSLSocket.new(sock, ctx)
+    ssl.hostname = hostname if hostname # sessions only get resumed with it
+    yield ssl
+  ensure
+    ssl&.close rescue nil
+    sock&.close rescue nil
+  end
+
+  # a TLS 1.3 client also receives its session ticket here
+  def assert_echo(ssl)
+    ssl.puts "abc"
+    assert_equal "abc\n", ssl.gets
+  end
+
+  def issue_self_signed_cert(extensions = [])
+    now = Time.now
+    issue_cert(@svr, @svr_key, 5, extensions, nil, nil, not_before: now, not_after: now + 1800)
+  end
+
+  # both servers have a certificate for a.example.com
+  def with_trusted_and_untrusted_server
+    now = Time.now
+    exts = [ ["subjectAltName", "DNS:a.example.com", false] ]
+    @svr_cert = issue_cert(@svr, @svr_key, 4, exts, @ca_cert, @ca_key, not_before: now, not_after: now + 1800)
+    untrusted = proc { |ctx| ctx.cert = issue_self_signed_cert(exts) }
+
+    start_server0(PORT, OpenSSL::SSL::VERIFY_NONE, true) do |_server, port|
+      start_server0(PORT, OpenSSL::SSL::VERIFY_NONE, true, ctx_proc: untrusted) do |_untrusted_server, untrusted_port|
+        yield port, untrusted_port
+      end
+    end
+  end
+
+  def assert_refused_verify_result_not_shared(error, port, refused_port, refused_hostname)
+    [nil, :TLSv1_2, :TLSv1_3].each do |version|
+      ctx = new_client_context(version, OpenSSL::SSL::VERIFY_PEER)
+      with_client(port, ctx) do |ssl|
+        ssl.connect
+        with_client(refused_port, ctx, refused_hostname) do |refused|
+          assert_raise(OpenSSL::SSL::SSLError) { refused.connect }
+          assert_equal error, refused.verify_result, "version: #{version.inspect}"
+          refused.connect rescue nil # trying again does not make it V_OK
+          assert_equal error, refused.verify_result, "version: #{version.inspect}"
+        end
+        assert_echo(ssl)
+        assert_equal OpenSSL::X509::V_OK, ssl.verify_result, "version: #{version.inspect}"
+      end
+
+      with_client(port, ctx) do |ssl| # resumes the session (BC-JSSE does not with TLS 1.3)
+        ssl.connect
+        assert_equal OpenSSL::X509::V_OK, ssl.verify_result, "version: #{version.inspect}"
+      end
+    end
+  end
+
+  public
+
   # Ported from CRuby's test_verify_hostname_failure_error_code.
   # CRuby invokes verify_callback with V_ERR_HOSTNAME_MISMATCH because the
   # hostname check runs inside OpenSSL's verify callback during handshake.
