@@ -245,8 +245,8 @@ public final class PKeyEC extends PKey {
         return new ECFieldF2m(poly.getDegree(), ks);
     }
 
-    private static ECCurve toBCCurve(final EllipticCurve curve) throws IllegalArgumentException {
-        return toBCCurve(curve, null, null);
+    private static ECCurve toBCCurve(final ECParameterSpec spec) throws IllegalArgumentException {
+        return toBCCurve(spec.getCurve(), spec.getOrder(), BigInteger.valueOf(spec.getCofactor()));
     }
 
     // point arithmetic needs the order (bc-fips multiplies through the curve's order)
@@ -279,7 +279,7 @@ public final class PKeyEC extends PKey {
     }
 
     private static org.bouncycastle.math.ec.ECPoint toBCPoint(final ECParameterSpec spec, final ECPoint point) {
-        return toBCPoint(toBCCurve(spec.getCurve()), point);
+        return toBCPoint(toBCCurve(spec), point);
     }
 
     // copied from BC's ECUtil.convertMidTerms
@@ -965,7 +965,7 @@ public final class PKeyEC extends PKey {
 
         if (ecSpec == null) return new X962Parameters(DERNull.INSTANCE);
 
-        ECCurve curve = toBCCurve(ecSpec.getCurve());
+        ECCurve curve = toBCCurve(ecSpec);
 
         X9ECParameters ecParameters = new X9ECParameters(
                 curve,
@@ -1304,7 +1304,7 @@ public final class PKeyEC extends PKey {
                     encoded = oid.getEncoded(ASN1Encoding.DER);
                 } else { // explicit parameters: encode as X9.62 ECParameters SEQUENCE
                     final ECParameterSpec ps = getParamSpec();
-                    final ECCurve bcCurve = toBCCurve(ps.getCurve());
+                    final ECCurve bcCurve = toBCCurve(ps);
                     final X9ECParameters ecParameters = new X9ECParameters(
                             bcCurve,
                             new X9ECPoint(toBCPoint(bcCurve, ps.getGenerator()), false),
@@ -1336,11 +1336,13 @@ public final class PKeyEC extends PKey {
 
         // order/cofactor are not part of EllipticCurve but bc-fips insists on having them
         BigInteger getOrder() {
-            return order != null ? order : getParamSpec().getOrder();
+            if (order != null) return order;
+            return curve == null ? getParamSpec().getOrder() : null;
         }
 
         BigInteger getCofactor() {
-            return BigInteger.valueOf(order != null ? cofactor : getParamSpec().getCofactor());
+            if (order != null) return BigInteger.valueOf(cofactor);
+            return curve == null ? BigInteger.valueOf(getParamSpec().getCofactor()) : null;
         }
 
         int getBitLength() {
@@ -1424,7 +1426,7 @@ public final class PKeyEC extends PKey {
                 encoded = bn.convertToString().getBytes();
             }
             try {
-                this.point = convertPoint(toBCCurve(group.getCurve()).decodePoint(encoded));
+                this.point = convertPoint(toBCCurve(group).decodePoint(encoded));
             }
             catch (IllegalArgumentException ex) {
                 // MRI: OpenSSL::PKey::EC::Point::Error: invalid encoding
@@ -1533,7 +1535,7 @@ public final class PKeyEC extends PKey {
         public RubyBoolean on_curve_p(ThreadContext context) {
             if (isInfinity()) return context.tru;
             try {
-                return context.runtime.newBoolean(toBCPoint(toBCCurve(group.getCurve()), point).isValid());
+                return context.runtime.newBoolean(toBCPoint(toBCCurve(group), point).isValid());
             }
             catch (IllegalArgumentException ex) {
                 return context.fals;
@@ -1550,7 +1552,7 @@ public final class PKeyEC extends PKey {
         public IRubyObject invert_bang() {
             if (isInfinity()) return this;
 
-            final ECCurve curve = toBCCurve(group.getCurve());
+            final ECCurve curve = toBCCurve(group);
             this.point = convertPoint(toBCPoint(curve, point).negate());
             return this;
         }
