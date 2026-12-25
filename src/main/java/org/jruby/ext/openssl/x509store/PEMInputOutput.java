@@ -62,7 +62,6 @@ import java.security.spec.RSAPublicKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Enumeration;
 import java.util.List;
 
 import java.util.StringTokenizer;
@@ -103,6 +102,7 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.pkcs.PKCSException;
 import org.bouncycastle.pkcs.jcajce.JcePKCSPBEInputDecryptorProviderBuilder;
 import org.bouncycastle.util.encoders.Base64;
+import org.bouncycastle.util.encoders.DecoderException;
 import org.bouncycastle.util.encoders.Hex;
 import org.bouncycastle.cms.CMSSignedData;
 
@@ -115,6 +115,7 @@ import org.jruby.ext.openssl.impl.PKey.Type;
 import org.jruby.ext.openssl.impl.PKCS10Request;
 import org.jruby.ext.openssl.SecurityHelper;
 import org.jruby.ext.openssl.shim.ASN1Shim;
+import org.jruby.ext.openssl.shim.ErrorShim;
 import org.jruby.ext.openssl.util.ByteArrayOutputStream;
 
 /**
@@ -190,28 +191,13 @@ public class PEMInputOutput {
         String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_PUBLIC) != -1 ) {
-                try {
-                    return readPublicKey(reader,BEF_E+PEM_STRING_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating public key: ", e);
-                }
+                return readPublicKey(reader, BEF_E + PEM_STRING_PUBLIC);
             }
             else if ( line.indexOf(BEG_STRING_DSA) != -1 ) {
-                try {
-                    return readKeyPair(reader,passwd, "DSA", BEF_E+PEM_STRING_DSA);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA private key: ", e);
-                }
+                return readKeyPair(reader, passwd, "DSA", BEF_E + PEM_STRING_DSA);
             }
             else if ( line.indexOf(BEG_STRING_RSA_PUBLIC) != -1 ) {
-                try {
-                    return readPublicKey(reader,BEF_E+PEM_STRING_RSA_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA public key: ", e);
-                }
+                return readPublicKey(reader, BEF_E + PEM_STRING_RSA_PUBLIC);
             }
             else if ( line.indexOf(BEG_STRING_X509_OLD) != -1 ) {
                 try {
@@ -307,49 +293,19 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_RSA) != -1 ) {
-                try {
-                    return readKeyPair(reader, passwd, "RSA", BEF_E + PEM_STRING_RSA);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA private key: ", e);
-                }
+                return readKeyPair(reader, passwd, "RSA", BEF_E + PEM_STRING_RSA);
             }
             else if ( line.indexOf(BEG_STRING_DSA) != -1 ) {
-                try {
-                    return readKeyPair(reader, passwd, "DSA", BEF_E + PEM_STRING_DSA);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA private key: ", e);
-                }
+                return readKeyPair(reader, passwd, "DSA", BEF_E + PEM_STRING_DSA);
             }
-            else if ( line.indexOf(BEG_STRING_ECPRIVATEKEY) != -1) {
-                try {
-                    return readKeyPair(reader, passwd, "EC", BEF_E + PEM_STRING_ECPRIVATEKEY);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA private key: ", e);
-                }
+            else if ( line.indexOf(BEG_STRING_ECPRIVATEKEY) != -1 ) {
+                return readKeyPair(reader, passwd, "EC", BEF_E + PEM_STRING_ECPRIVATEKEY);
             }
-            else if ( line.indexOf(BEG_STRING_PKCS8INF) != -1) {
-                try {
-                    byte[] bytes = readBase64Bytes(reader, BEF_E + PEM_STRING_PKCS8INF);
-                    final PrivateKeyInfo keyInfo = PrivateKeyInfo.getInstance(bytes);
-                    final Type type = getPrivateKeyType(keyInfo.getPrivateKeyAlgorithm());
-                    return org.jruby.ext.openssl.impl.PKey.readPrivateKey(type, keyInfo);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating private key: ", e);
-                }
+            else if ( line.indexOf(BEG_STRING_PKCS8INF) != -1 ) {
+                return readPKCS8PrivateKey(readBase64Bytes(reader, BEF_E + PEM_STRING_PKCS8INF));
             }
             else if ( line.indexOf(BEG_STRING_PKCS8) != -1 ) {
-                try {
-                    byte[] bytes = readBase64Bytes(reader, BEF_E + PEM_STRING_PKCS8);
-                    EncryptedPrivateKeyInfo eIn = EncryptedPrivateKeyInfo.getInstance(bytes);
-                    return readPrivateKeyPair(passwd, eIn);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating private key: ", e);
-                }
+                return readEncryptedPKCS8PrivateKey(readBase64Bytes(reader, BEF_E + PEM_STRING_PKCS8), passwd);
             }
         }
         return null;
@@ -359,27 +315,46 @@ public class PEMInputOutput {
      * Attempt to read a private key from DER-encoded PKCS#8 bytes (PrivateKeyInfo or
      * EncryptedPrivateKeyInfo). Returns null if the input cannot be parsed as either format.
      */
-    public static KeyPair readPrivateKeyFromDER(final byte[] input, final char[] passwd) throws IOException {
-        // Try as unencrypted PKCS#8 PrivateKeyInfo
+    public static KeyPair readPrivateKeyFromDER(final byte[] input, final char[] passwd)
+        throws PasswordRequiredException, IOException {
         try {
-            final PrivateKeyInfo keyInfo = PrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(input));
-            if (keyInfo != null) {
-                final Type type = getPrivateKeyType(keyInfo.getPrivateKeyAlgorithm());
-                return org.jruby.ext.openssl.impl.PKey.readPrivateKey(type, keyInfo);
-            }
-        } catch (Exception e) {
-            // Not a PrivateKeyInfo - try as EncryptedPrivateKeyInfo
+            return readPKCS8PrivateKey(input);
+        } catch (IOException e) {
+            // not a PrivateKeyInfo; try EncryptedPrivateKeyInfo
         }
-        // Try as encrypted PKCS#8 EncryptedPrivateKeyInfo
+        return readEncryptedPKCS8PrivateKey(input, passwd);
+    }
+
+    private static KeyPair readPKCS8PrivateKey(final byte[] bytes) throws IOException {
         try {
-            EncryptedPrivateKeyInfo eIn = EncryptedPrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(input));
-            if (eIn != null) return readPrivateKeyPair(passwd, eIn);
-        } catch (PasswordRequiredException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("Could not decrypt PKCS#8 key: " + e.getMessage(), e);
+            final PrivateKeyInfo keyInfo = PrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(bytes));
+            if (keyInfo == null) throw new IOException("problem creating private key: empty PKCS#8");
+            final Type type = getPrivateKeyType(keyInfo.getPrivateKeyAlgorithm());
+            return PKey.readPrivateKey(type, keyInfo);
         }
-        return null;
+        catch (GeneralSecurityException e) {
+            throw new IOException("problem creating private key: " + e, e);
+        }
+        catch (RuntimeException e) {
+            if (ErrorShim.isFipsOperationError(e)) throw e;
+            throw new IOException("problem creating private key: " + e, e);
+        }
+    }
+
+    private static KeyPair readEncryptedPKCS8PrivateKey(final byte[] bytes, final char[] passwd)
+        throws PasswordRequiredException, IOException {
+        try {
+            final EncryptedPrivateKeyInfo eIn = EncryptedPrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(bytes));
+            if (eIn == null) throw new IOException("problem creating private key: empty encrypted PKCS#8");
+            return readPrivateKeyPair(passwd, eIn);
+        }
+        catch (PKCSException | GeneralSecurityException e) {
+            throw new IOException("problem creating private key: " + e, e);
+        }
+        catch (RuntimeException e) {
+            if (ErrorShim.isFipsOperationError(e)) throw e;
+            throw new IOException("problem creating private key: " + e, e);
+        }
     }
 
     private static KeyPair readPrivateKeyPair(final char[] passwd, final EncryptedPrivateKeyInfo eIn)
@@ -391,15 +366,9 @@ public class PEMInputOutput {
                 .setProvider(SecurityHelper.getSecurityProvider())
                 .build(passwd);
         final PrivateKeyInfo keyInfo = encInfo.decryptPrivateKeyInfo(decryptor);
+        if (keyInfo == null) throw new IOException("problem creating private key: empty decrypted PKCS#8");
         final Type type = getPrivateKeyType(keyInfo.getPrivateKeyAlgorithm());
         return PKey.readPrivateKey(type, keyInfo);
-    }
-
-    private static IOException mapReadException(final String message, final Exception ex) {
-        if (ex instanceof IOException) { // PasswordRequiredException
-            return (IOException) ex;
-        }
-        return new IOException(message + ex, ex);
     }
 
     // PEM_read_bio_PUBKEY
@@ -418,20 +387,10 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_PUBLIC) != -1 ) {
-                try {
-                    return readDSAPublicKey(reader, BEF_E + PEM_STRING_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA public key: ", e);
-                }
+                return readDSAPublicKey(reader, BEF_E + PEM_STRING_PUBLIC);
             }
             else if ( line.indexOf(BEG_STRING_DSA_PUBLIC) != -1 ) {
-                try {
-                    return readDSAPublicKey(reader, BEF_E + PEM_STRING_DSA_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA public key: ", e);
-                }
+                return readDSAPublicKey(reader, BEF_E + PEM_STRING_DSA_PUBLIC);
             }
         }
         return null;
@@ -444,12 +403,7 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_PUBLIC) != -1 ) {
-                try {
-                    return (DSAPublicKey) readPublicKey(reader, "DSA", BEF_E + PEM_STRING_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA public key: ", e);
-                }
+                return (DSAPublicKey) readPublicKey(reader, "DSA", BEF_E + PEM_STRING_PUBLIC);
             }
         }
         return null;
@@ -463,12 +417,7 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_DSA) != -1 ) {
-                try {
-                    return readKeyPair(reader, passwd, "DSA", BEF_E + PEM_STRING_DSA);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating DSA private key: ", e);
-                }
+                return readKeyPair(reader, passwd, "DSA", BEF_E + PEM_STRING_DSA);
             }
         }
         return null;
@@ -482,20 +431,10 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_PUBLIC) != -1 ) {
-                try {
-                    return readRSAPublicKey(reader, BEF_E + PEM_STRING_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA public key: ", e);
-                }
+                return readRSAPublicKey(reader, BEF_E + PEM_STRING_PUBLIC);
             }
             else if ( line.indexOf(BEG_STRING_RSA_PUBLIC) != -1 ) {
-                try {
-                    return readRSAPublicKey(reader, BEF_E + PEM_STRING_RSA_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA public key: ", e);
-                }
+                return readRSAPublicKey(reader, BEF_E + PEM_STRING_RSA_PUBLIC);
             }
         }
         return null;
@@ -510,20 +449,10 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_PUBLIC) != -1 ) {
-                try {
-                    return (RSAPublicKey) readPublicKey(reader, "RSA", BEF_E + PEM_STRING_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA public key: ", e);
-                }
+                return (RSAPublicKey) readPublicKey(reader, "RSA", BEF_E + PEM_STRING_PUBLIC);
             }
             else if ( line.indexOf(BEF_G + PEM_STRING_RSA_PUBLIC) != -1 ) {
-                try {
-                    return (RSAPublicKey) readPublicKey(reader, "RSA", BEF_E + PEM_STRING_RSA_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA public key: ", e);
-                }
+                return (RSAPublicKey) readPublicKey(reader, "RSA", BEF_E + PEM_STRING_RSA_PUBLIC);
             }
         }
         return null;
@@ -537,12 +466,7 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_RSA) != -1 ) {
-                try {
-                    return readKeyPair(reader,f, "RSA", BEF_E + PEM_STRING_RSA);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating RSA private key: ", e);
-                }
+                return readKeyPair(reader, f, "RSA", BEF_E + PEM_STRING_RSA);
             }
         }
         return null;
@@ -553,12 +477,7 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_EC_PUBLIC) != -1 ) {
-                try {
-                    return (ECPublicKey) readPublicKey(reader, "EC", BEF_E + "EC PUBLIC KEY");
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating ECDSA public key: ", e);
-                }
+                return (ECPublicKey) readPublicKey(reader, "EC", BEF_E + "EC PUBLIC KEY");
             }
         }
         return null;
@@ -569,12 +488,7 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_PUBLIC) != -1 ) {
-                try {
-                    return (ECPublicKey) readPublicKey(reader, "EC", BEF_E + PEM_STRING_PUBLIC);
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating ECDSA public key: ", e);
-                }
+                return (ECPublicKey) readPublicKey(reader, "EC", BEF_E + PEM_STRING_PUBLIC);
             }
         }
         return null;
@@ -586,12 +500,7 @@ public class PEMInputOutput {
         final BufferedReader reader = makeBuffered(in); String line;
         while ( ( line = reader.readLine() ) != null ) {
             if ( line.indexOf(BEG_STRING_EC) != -1 ) {
-                try {
-                    return readKeyPair(reader, passwd, "EC", BEF_E + "EC PRIVATE KEY");
-                }
-                catch (Exception e) {
-                    throw mapReadException("problem creating ECDSA private key: ", e);
-                }
+                return readKeyPair(reader, passwd, "EC", BEF_E + "EC PRIVATE KEY");
             }
         }
         return null;
@@ -1164,37 +1073,49 @@ public class PEMInputOutput {
     }
 
     private static RSAPublicKey readRSAPublicKey(BufferedReader in, String endMarker) throws IOException {
-        Object asnObject = new ASN1InputStream(readBase64Bytes(in, endMarker)).readObject();
-        ASN1Sequence sequence = (ASN1Sequence) asnObject;
-        org.bouncycastle.asn1.pkcs.RSAPublicKey rsaPubStructure = org.bouncycastle.asn1.pkcs.RSAPublicKey.getInstance(sequence);
-        RSAPublicKeySpec keySpec = new RSAPublicKeySpec(rsaPubStructure.getModulus(), rsaPubStructure.getPublicExponent());
-
         try {
+            ASN1Primitive asnObject = new ASN1InputStream(readBase64Bytes(in, endMarker)).readObject();
+            if (!(asnObject instanceof ASN1Sequence)) {
+                throw new IOException("problem creating RSA public key: expected ASN.1 sequence");
+            }
+            org.bouncycastle.asn1.pkcs.RSAPublicKey rsaPubStructure =
+                    org.bouncycastle.asn1.pkcs.RSAPublicKey.getInstance(asnObject);
+            RSAPublicKeySpec keySpec = new RSAPublicKeySpec(rsaPubStructure.getModulus(), rsaPubStructure.getPublicExponent());
             return (RSAPublicKey) SecurityHelper.getKeyFactory("RSA").generatePublic(keySpec);
         }
-        catch (NoSuchAlgorithmException e) { /* ignore */ }
-        catch (InvalidKeySpecException e) { /* ignore */ }
-        return null;
+        catch (NoSuchAlgorithmException | InvalidKeySpecException e) {
+            return null;
+        }
+        catch (RuntimeException e) {
+            if (ErrorShim.isFipsOperationError(e)) throw e;
+            throw new IOException("problem creating RSA public key: " + e, e);
+        }
     }
 
     private static DSAPublicKey readDSAPublicKey(BufferedReader in, String endMarker) throws IOException {
-        Object asnObject = new ASN1InputStream(readBase64Bytes(in, endMarker)).readObject();
-        Enumeration seq = ((ASN1Sequence) asnObject).getObjects();
-        ASN1Integer y = ASN1Integer.getInstance(seq.nextElement());
-        ASN1Integer p = ASN1Integer.getInstance(seq.nextElement());
-        ASN1Integer q = ASN1Integer.getInstance(seq.nextElement());
-        ASN1Integer g = ASN1Integer.getInstance(seq.nextElement());
-
-        DSAPublicKeySpec keySpec = new DSAPublicKeySpec(
-                y.getPositiveValue(), p.getPositiveValue(), q.getPositiveValue(), g.getPositiveValue()
-        );
-
         try {
+            ASN1Primitive asnObject = new ASN1InputStream(readBase64Bytes(in, endMarker)).readObject();
+            if (!(asnObject instanceof ASN1Sequence) || ((ASN1Sequence) asnObject).size() < 4) {
+                throw new IOException("problem creating DSA public key: malformed ASN.1 sequence");
+            }
+            ASN1Sequence seq = (ASN1Sequence) asnObject;
+            ASN1Integer y = ASN1Integer.getInstance(seq.getObjectAt(0));
+            ASN1Integer p = ASN1Integer.getInstance(seq.getObjectAt(1));
+            ASN1Integer q = ASN1Integer.getInstance(seq.getObjectAt(2));
+            ASN1Integer g = ASN1Integer.getInstance(seq.getObjectAt(3));
+
+            DSAPublicKeySpec keySpec = new DSAPublicKeySpec(
+                    y.getPositiveValue(), p.getPositiveValue(), q.getPositiveValue(), g.getPositiveValue()
+            );
             return (DSAPublicKey) SecurityHelper.getKeyFactory("DSA").generatePublic(keySpec);
         }
-        catch (NoSuchAlgorithmException e) { /* ignore */ }
-        catch (InvalidKeySpecException e) { /* ignore */ }
-        return null;
+        catch (NoSuchAlgorithmException | InvalidKeySpecException e) {
+            return null;
+        }
+        catch (RuntimeException e) {
+            if (ErrorShim.isFipsOperationError(e)) throw e;
+            throw new IOException("problem creating DSA public key: " + e, e);
+        }
     }
 
     private static PublicKey readPublicKey(byte[] input, String alg, String endMarker) throws IOException {
@@ -1202,8 +1123,11 @@ public class PEMInputOutput {
         try {
             return SecurityHelper.getKeyFactory(alg).generatePublic(keySpec);
         }
-        catch (NoSuchAlgorithmException e) { /* ignore */ }
-        catch (InvalidKeySpecException e) { /* ignore */ }
+        catch (NoSuchAlgorithmException | InvalidKeySpecException e) { /* ignore */ }
+        catch (RuntimeException e) {
+            if (ErrorShim.isFipsOperationError(e)) throw e;
+            throw new IOException("problem creating " + alg + " public key: " + e, e);
+        }
         return null;
     }
 
@@ -1227,7 +1151,7 @@ public class PEMInputOutput {
      * Read a Key Pair
      */
     private static KeyPair readKeyPair(BufferedReader in, char[] passwd, String type, String endMarker)
-        throws PasswordRequiredException, IOException, GeneralSecurityException {
+        throws PasswordRequiredException, IOException {
         boolean isEncrypted = false;
         String dekInfo = null;
 
@@ -1237,7 +1161,7 @@ public class PEMInputOutput {
                 isEncrypted = true;
             }
             else if ( line.startsWith("DEK-Info:") ) {
-                dekInfo = line.substring(10);
+                dekInfo = line.substring(9).trim();
             }
             else if ( line.contains(endMarker) ) {
                 break;
@@ -1246,22 +1170,31 @@ public class PEMInputOutput {
                 buffer.append( line.trim() );
             }
         }
-        byte[] decoded = Base64.decode( buffer.toString() );
-
-        final byte[] keyBytes;
-        if ( isEncrypted ) {
-            keyBytes = decrypt(decoded, dekInfo, passwd);
-        } else {
-            keyBytes = decoded;
+        if ( line == null ) {
+            throw new IOException(endMarker + " not found");
         }
-        return org.jruby.ext.openssl.impl.PKey.readPrivateKey(Type.valueOf(type), keyBytes);
+
+        try {
+            byte[] decoded = Base64.decode( buffer.toString() );
+            byte[] keyBytes = isEncrypted ? decrypt(decoded, dekInfo, passwd) : decoded;
+            return org.jruby.ext.openssl.impl.PKey.readPrivateKey(Type.valueOf(type), keyBytes);
+        }
+        catch (GeneralSecurityException e) {
+            throw new IOException("problem creating " + type + " private key: " + e, e);
+        }
+        catch (RuntimeException e) {
+            if (ErrorShim.isFipsOperationError(e)) throw e;
+            throw new IOException("problem creating " + type + " private key: " + e, e);
+        }
     }
 
     private static byte[] decrypt(byte[] decoded, String dekInfo, char[] passwd)
         throws PasswordRequiredException, IOException, GeneralSecurityException {
         if ( passwd == null ) throw new PasswordRequiredException();
+        if ( dekInfo == null ) throw new IOException("missing DEK-Info header");
 
         StringTokenizer tknz = new StringTokenizer(dekInfo, ",");
+        if ( tknz.countTokens() < 2 ) throw new IOException("malformed DEK-Info header");
         String algorithm = tknz.nextToken();
         byte[] iv = Hex.decode(tknz.nextToken());
         // NOTE: shall be fine and bubble up on-demand (if really not supported)
@@ -1273,7 +1206,7 @@ public class PEMInputOutput {
         int[] lengths = Algorithm.osslKeyIvLength(algorithm);
         int keyLen = lengths[0];
         int ivLen = lengths[1];
-        if (iv.length != ivLen) {
+        if (keyLen <= 0 || iv.length < 8 || iv.length != ivLen) {
             throw new IOException("Illegal IV length");
         }
         byte[] salt = new byte[8];
@@ -1475,8 +1408,11 @@ public class PEMInputOutput {
         return SecurityHelper.getKeyFactory(getPrivateKeyType(algId).name());
     }
 
-    private static Type getPrivateKeyType(final AlgorithmIdentifier algId) {
-        final ASN1ObjectIdentifier algIdentifier = algId.getAlgorithm();
+    private static Type getPrivateKeyType(final AlgorithmIdentifier algId) throws NoSuchAlgorithmException {
+        final ASN1ObjectIdentifier algIdentifier = algId != null ? algId.getAlgorithm() : null;
+        if (algIdentifier == null) {
+            throw new NoSuchAlgorithmException("missing private key algorithm");
+        }
 
         if (X9ObjectIdentifiers.id_ecPublicKey.equals(algIdentifier)) {
             return Type.EC;
@@ -1501,7 +1437,7 @@ public class PEMInputOutput {
             return Type.DH;
         }
 
-        return Type.valueOf(algIdentifier.getId());
+        throw new NoSuchAlgorithmException("unsupported private key algorithm: " + algIdentifier.getId());
     }
 
     private static CertificateFactory getX509CertificateFactory() {
@@ -1540,7 +1476,12 @@ public class PEMInputOutput {
     }
 
     private static byte[] readBase64Bytes(BufferedReader in, String endMarker) throws IOException {
-        return Base64.decode( readLines(in, endMarker).toString() );
+        try {
+            return Base64.decode( readLines(in, endMarker).toString() );
+        }
+        catch (DecoderException e) {
+            throw new IOException("problem decoding PEM base64: " + e, e);
+        }
     }
 
     private static StringBuilder readLines(final BufferedReader reader, final String endMarker) throws IOException {

@@ -99,7 +99,9 @@ public class PKey {
 
     private static PrivateKeyInfo mockPrivateKeyInfo(final Type type, final byte[] input) throws IOException {
         assert type != null;
-        return new PrivateKeyInfo(null, new ASN1InputStream(input).readObject());
+        final ASN1Primitive obj = new ASN1InputStream(input).readObject();
+        if (obj == null) throw new IOException("empty ASN.1 private key");
+        return new PrivateKeyInfo(null, obj);
     }
 
     public static KeyPair readPrivateKey(final Type type, final PrivateKeyInfo keyInfo)
@@ -107,9 +109,9 @@ public class PKey {
         KeySpec pubSpec; KeySpec privSpec; ASN1Sequence seq;
         switch (type) {
             case RSA:
-                seq = (ASN1Sequence) keyInfo.parsePrivateKey();
-                if (seq.size() < 9) {
-                    throw new IOException("malformed RSA private key (expected 9 elements, got " + seq.size() + ")");
+                final ASN1Encodable parsedRSAKey = keyInfo.parsePrivateKey();
+                if (!(parsedRSAKey instanceof ASN1Sequence) || (seq = (ASN1Sequence) parsedRSAKey).size() < 9) {
+                    throw new IOException("malformed RSA private key");
                 }
                 ASN1Integer mod = (ASN1Integer) seq.getObjectAt(1);
                 ASN1Integer pubExp = (ASN1Integer) seq.getObjectAt(2);
@@ -130,7 +132,11 @@ public class PKey {
                 if (parsedDSAKey instanceof ASN1Integer) {
                     // PKCS#8 format: private key is just x (INTEGER), params in AlgorithmIdentifier
                     final BigInteger xVal = ((ASN1Integer) parsedDSAKey).getValue();
-                    final DSAParameter dsaParam = DSAParameter.getInstance(keyInfo.getPrivateKeyAlgorithm().getParameters());
+                    final AlgorithmIdentifier dsaAlg = keyInfo.getPrivateKeyAlgorithm();
+                    final DSAParameter dsaParam = dsaAlg != null ? DSAParameter.getInstance(dsaAlg.getParameters()) : null;
+                    if (dsaParam == null) {
+                        throw new IOException("malformed DSA private key (missing parameters)");
+                    }
                     final BigInteger pVal = dsaParam.getP();
                     final BigInteger qVal = dsaParam.getQ();
                     final BigInteger gVal = dsaParam.getG();
@@ -139,9 +145,8 @@ public class PKey {
                     pubSpec = new DSAPublicKeySpec(yVal, pVal, qVal, gVal);
                 } else {
                     // Traditional "DSA PRIVATE KEY" format: SEQUENCE { version, p, q, g, y, x }
-                    seq = (ASN1Sequence) parsedDSAKey;
-                    if (seq.size() < 6) {
-                        throw new IOException("malformed DSA private key (expected 6 elements, got " + seq.size() + ")");
+                    if (!(parsedDSAKey instanceof ASN1Sequence) || (seq = (ASN1Sequence) parsedDSAKey).size() < 6) {
+                        throw new IOException("malformed DSA private key");
                     }
                     ASN1Integer p = (ASN1Integer) seq.getObjectAt(1);
                     ASN1Integer q = (ASN1Integer) seq.getObjectAt(2);
@@ -397,6 +402,7 @@ public class PKey {
         throws IOException, InvalidKeySpecException {
         try {
             ASN1Sequence seq = ASN1Sequence.getInstance(keyInfo.parsePrivateKey());
+            if (seq == null) throw new IOException("empty EC private key");
 
             org.bouncycastle.asn1.sec.ECPrivateKey key = org.bouncycastle.asn1.sec.ECPrivateKey.getInstance(seq);
             AlgorithmIdentifier algId = keyInfo.getPrivateKeyAlgorithm();
