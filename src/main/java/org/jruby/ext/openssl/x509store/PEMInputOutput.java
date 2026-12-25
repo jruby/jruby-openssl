@@ -371,19 +371,20 @@ public class PEMInputOutput {
             // Not a PrivateKeyInfo - try as EncryptedPrivateKeyInfo
         }
         // Try as encrypted PKCS#8 EncryptedPrivateKeyInfo
-        if (passwd != null) {
-            try {
-                EncryptedPrivateKeyInfo eIn = EncryptedPrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(input));
-                if (eIn != null) return readPrivateKeyPair(passwd, eIn);
-            } catch (Exception e) {
-                throw new IOException("Could not decrypt PKCS#8 key: " + e.getMessage(), e);
-            }
+        try {
+            EncryptedPrivateKeyInfo eIn = EncryptedPrivateKeyInfo.getInstance(ASN1Primitive.fromByteArray(input));
+            if (eIn != null) return readPrivateKeyPair(passwd, eIn);
+        } catch (PasswordRequiredException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("Could not decrypt PKCS#8 key: " + e.getMessage(), e);
         }
         return null;
     }
 
     private static KeyPair readPrivateKeyPair(final char[] passwd, final EncryptedPrivateKeyInfo eIn)
         throws PKCSException, IOException, NoSuchAlgorithmException, InvalidKeySpecException {
+        if (passwd == null) throw new PasswordRequiredException();
 
         PKCS8EncryptedPrivateKeyInfo encInfo = new PKCS8EncryptedPrivateKeyInfo(eIn);
         InputDecryptorProvider decryptor = new JcePKCSPBEInputDecryptorProviderBuilder()
@@ -395,8 +396,8 @@ public class PEMInputOutput {
     }
 
     private static IOException mapReadException(final String message, final Exception ex) {
-        if ( ex instanceof PasswordRequiredException ) {
-            return (PasswordRequiredException) ex;
+        if (ex instanceof IOException) { // PasswordRequiredException
+            return (IOException) ex;
         }
         return new IOException(message + ex, ex);
     }
@@ -1291,11 +1292,9 @@ public class PEMInputOutput {
     }
 
     public static class PasswordRequiredException extends IOException {
-
         PasswordRequiredException() {
             super();
         }
-
     }
 
     /**

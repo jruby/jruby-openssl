@@ -422,6 +422,52 @@ class TestPKey < TestCase
     assert_equal false, other_key.compare?(cert.public_key)
   end
 
+  def test_lazy_password_block
+    rsa = Fixtures.pkey("rsa2048")
+    ec = Fixtures.pkey("p256")
+    pass = "password-long-enough-for-fips"
+    should_not_call = proc { flunk "password block should not be called" }
+
+    # unencrypted private, public, and curve-name inputs must not invoke block
+    assert_equal rsa.to_der, OpenSSL::PKey::RSA.new(rsa.to_pem, &should_not_call).to_der
+    assert_equal rsa.public_to_der, OpenSSL::PKey::RSA.new(rsa.public_to_pem, &should_not_call).public_to_der
+    assert_equal ec.public_to_der, OpenSSL::PKey::EC.new(ec.to_pem, &should_not_call).public_to_der
+    assert_equal "prime256v1", OpenSSL::PKey::EC.new("prime256v1", &should_not_call).group.curve_name
+    assert_equal rsa.to_der, OpenSSL::PKey.read(rsa.to_pem, &should_not_call).to_der
+    unless fips?
+      dsa = Fixtures.pkey("dsa1024")
+      assert_equal dsa.to_der, OpenSSL::PKey::DSA.new(dsa.to_pem, &should_not_call).to_der
+    end
+
+    # explicit password arg takes precedence and is validated upfront
+    enc_p8_pem = rsa.private_to_pem("aes-128-cbc", pass)
+    enc_p8_der = rsa.private_to_der("aes-128-cbc", pass)
+    assert_raise(OpenSSL::PKey::RSAError) { OpenSSL::PKey::RSA.new(enc_p8_pem, "wrong-but-long-enough-x", &should_not_call) }
+    assert_raise(OpenSSL::PKey::PKeyError) { OpenSSL::PKey.read(enc_p8_pem, "wrong-but-long-enough-x", &should_not_call) }
+    assert_raise(TypeError) { OpenSSL::PKey::RSA.new(rsa.to_pem, 123) }
+    assert_raise(TypeError) { OpenSSL::PKey.read(rsa.to_pem, 123) }
+    assert_raise(OpenSSL::OpenSSLError) { OpenSSL::PKey.read(rsa.to_pem, "x" * 1025) }
+
+    # encrypted PKCS#8 PEM/DER lazily invokes block with false
+    [enc_p8_pem, enc_p8_der].each do |enc|
+      flag = :unset
+      loaded = OpenSSL::PKey.read(enc) { |f| flag = f; pass }
+      assert_equal false, flag
+      assert_equal rsa.to_der, loaded.to_der
+    end
+    flag = :unset
+    loaded = OpenSSL::PKey::RSA.new(enc_p8_pem, nil) { |f| flag = f; pass }
+    assert_equal false, flag
+    assert_equal rsa.to_der, loaded.to_der
+
+    # block returning nil, invalid type, or raising suppresses error -> PKeyError/RSAError
+    assert_raise(OpenSSL::PKey::RSAError) { OpenSSL::PKey::RSA.new(enc_p8_pem) { nil } }
+    assert_raise(OpenSSL::PKey::RSAError) { OpenSSL::PKey::RSA.new(enc_p8_pem) { 123 } }
+    assert_raise(OpenSSL::PKey::RSAError) { OpenSSL::PKey::RSA.new(enc_p8_pem) { raise "boom" } }
+    assert_raise(OpenSSL::PKey::PKeyError) { OpenSSL::PKey.read(enc_p8_pem) { nil } }
+    assert_raise(OpenSSL::PKey::PKeyError) { OpenSSL::PKey.read(enc_p8_pem) { raise "boom" } }
+  end
+
   def test_to_java
     pkey = OpenSSL::PKey.read(KEY)
     assert_kind_of java.security.PublicKey, pkey.to_java

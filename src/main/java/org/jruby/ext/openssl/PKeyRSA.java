@@ -287,42 +287,42 @@ public class PKeyRSA extends PKey {
             return rsaGenerate(context, this, keySize, exp);
         }
 
-        final char[] passwd = password(context, arg1, block);
-        final RubyString str = readInitArg(context, arg);
-        final String strJava = str.toString();
-
+        final char[] passwd = password(context, arg1, null);
+        final RubyString str;
+        final String strJava;
         Object key = null;
         final KeyFactory rsaFactory;
-        try {
-            rsaFactory = SecurityHelper.getKeyFactory("RSA");
-        }
-        catch (NoSuchAlgorithmException e) {
-            throw runtime.newRuntimeError("unsupported key algorithm (RSA)");
-        }
-        catch (RuntimeException e) {
-            throw runtime.newRuntimeError("unsupported key algorithm (RSA) " + e);
-        }
         // TODO: ugly NoClassDefFoundError catching for no BC env. How can we remove this?
         boolean noClassDef = false;
-        if ( key == null && ! noClassDef ) { // PEM_read_bio_RSAPrivateKey
+        try {
+            str = readInitArg(context, arg);
+            strJava = str.toString();
+
             try {
-                key = readPrivateKey(strJava, passwd);
+                rsaFactory = SecurityHelper.getKeyFactory("RSA");
             }
-            catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
-            catch (PEMInputOutput.PasswordRequiredException retry) {
-                if ( ttySTDIN(context) ) {
-                    try { key = readPrivateKey(strJava, passwordPrompt(context)); }
-                    catch (Exception e) { LOG.debugStack(runtime, null, e); }
+            catch (NoSuchAlgorithmException e) {
+                throw runtime.newRuntimeError("unsupported key algorithm (RSA)");
+            }
+            catch (RuntimeException e) {
+                throw runtime.newRuntimeError("unsupported key algorithm (RSA) " + e);
+            }
+            if ( key == null && ! noClassDef ) { // PEM_read_bio_RSAPrivateKey
+                try {
+                    key = readPrivateKey(context, strJava, passwd, block);
                 }
+                catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
+                catch (Exception e) { LOG.debugStack(runtime, null, e); }
             }
-            catch (Exception e) { LOG.debugStack(runtime, null, e); }
-        }
-        if ( key == null && ! noClassDef )  { // PEM_read_bio_RSAPublicKey
-            try {
-                key = PEMInputOutput.readRSAPublicKey(new StringReader(strJava), passwd);
+            if ( key == null && ! noClassDef )  { // PEM_read_bio_RSAPublicKey
+                try {
+                    key = PEMInputOutput.readRSAPublicKey(new StringReader(strJava), passwd);
+                }
+                catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
+                catch (Exception e) { LOG.debugStack(runtime, null, e); }
             }
-            catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
-            catch (Exception e) { LOG.debugStack(runtime, null, e); }
+        } finally {
+            StringHelper.clearChars(passwd);
         }
         if ( key == null && ! noClassDef ) { // PEM_read_bio_RSA_PUBKEY
             try {

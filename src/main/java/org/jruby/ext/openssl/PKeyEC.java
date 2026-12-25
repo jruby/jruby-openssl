@@ -398,47 +398,47 @@ public final class PKeyEC extends PKey {
 
         IRubyObject pass = null;
         if ( args.length > 1 ) pass = args[1];
-        final char[] passwd = password(context, pass, block);
-        final RubyString str = readInitArg(context, arg);
-        final String strJava = str.toString();
-
-        if (isCurveName(strJava)) {
-            this.curveName = strJava;
-            return this;
-        }
-
+        final char[] passwd = password(context, pass, null);
+        final RubyString str;
+        final String strJava;
         Object key = null;
         final KeyFactory ecdsaFactory;
-        try {
-            ecdsaFactory = SecurityHelper.getKeyFactory("EC");
-        }
-        catch (NoSuchAlgorithmException e) {
-            throw runtime.newRuntimeError("unsupported key algorithm (EC)");
-        }
-        catch (RuntimeException e) {
-            throw runtime.newRuntimeError("unsupported key algorithm (EC) " + e);
-        }
         // TODO: ugly NoClassDefFoundError catching for no BC env. How can we remove this?
         boolean noClassDef = false;
-        if ( key == null && ! noClassDef ) {
-            try {
-                key = readPrivateKey(strJava, passwd);
+        try {
+            str = readInitArg(context, arg);
+            strJava = str.toString();
+
+            if (isCurveName(strJava)) {
+                this.curveName = strJava;
+                return this;
             }
-            catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
-            catch (PEMInputOutput.PasswordRequiredException retry) {
-                if ( ttySTDIN(context) ) {
-                    try { key = readPrivateKey(str, passwordPrompt(context)); }
-                    catch (Exception e) { LOG.debugStack(runtime, null, e); }
+
+            try {
+                ecdsaFactory = SecurityHelper.getKeyFactory("EC");
+            }
+            catch (NoSuchAlgorithmException e) {
+                throw runtime.newRuntimeError("unsupported key algorithm (EC)");
+            }
+            catch (RuntimeException e) {
+                throw runtime.newRuntimeError("unsupported key algorithm (EC) " + e);
+            }
+            if ( key == null && ! noClassDef ) {
+                try {
+                    key = readPrivateKey(context, strJava, passwd, block);
                 }
+                catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
+                catch (Exception e) { LOG.debugStack(runtime, null, e); }
             }
-            catch (Exception e) { LOG.debugStack(runtime, null, e); }
-        }
-        if ( key == null && ! noClassDef ) {
-            try {
-                key = PEMInputOutput.readECPublicKey(new StringReader(strJava), passwd);
+            if ( key == null && ! noClassDef ) {
+                try {
+                    key = PEMInputOutput.readECPublicKey(new StringReader(strJava), passwd);
+                }
+                catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
+                catch (Exception e) { LOG.debugStack(runtime, null, e); }
             }
-            catch (NoClassDefFoundError e) { noClassDef = true; LOG.debugStack(runtime, null, e); }
-            catch (Exception e) { LOG.debugStack(runtime, null, e); }
+        } finally {
+            StringHelper.clearChars(passwd);
         }
         if ( key == null && ! noClassDef ) {
             try {

@@ -139,48 +139,49 @@ public abstract class PKey extends RubyObject {
 
     public static class PKeyModule {
 
-        @JRubyMethod(name = "read", meta = true, required = 1, optional = 1)
         public static IRubyObject read(final ThreadContext context, IRubyObject recv, IRubyObject... args) {
+            return read(context, recv, args, Block.NULL_BLOCK);
+        }
+
+        @JRubyMethod(name = "read", meta = true, required = 1, optional = 1)
+        public static IRubyObject read(final ThreadContext context, IRubyObject recv, IRubyObject[] args, final Block block) {
             final Ruby runtime = context.runtime;
             try {
-                return readImpl(context, args);
+                return readImpl(context, args, block);
             }
             catch (Throwable ex) {
                 return throwOperationErrorOrOriginal(runtime, ex);
             }
         }
 
-        private static IRubyObject readImpl(final ThreadContext context, IRubyObject... args) {
+        private static IRubyObject readImpl(final ThreadContext context, final IRubyObject[] args, final Block block) {
             final Ruby runtime = context.runtime;
 
-            final IRubyObject data; final char[] pass;
-            switch (args.length) {
-            case 1:
-                data = args[0];
-                pass = null;
-                break;
-            default:
-                data = args[0];
-                pass = args[1].isNil() ? null : args[1].toString().toCharArray();
-            }
+            final IRubyObject data = args[0];
+            final char[] pass = args.length > 1 ? password(context, args[1], null) : null;
 
-            final RubyString str = readInitArg(context, data);
+            final RubyString str;
             KeyPair keyPair;
-            // d2i_PrivateKey_bio (PEM formats: RSA PRIVATE KEY, DSA PRIVATE KEY, PRIVATE KEY, ENCRYPTED PRIVATE KEY)
             try {
-                keyPair = readPrivateKey(str, pass);
-            } catch (IOException e) {
-                LOG.debugStack(runtime, "readPrivateKey", e); /* ignore */
-                keyPair = null;
-            }
-            // DER-encoded PKCS#8 PrivateKeyInfo or EncryptedPrivateKeyInfo
-            if (keyPair == null) {
+                str = readInitArg(context, data);
+                // d2i_PrivateKey_bio (PEM formats: RSA PRIVATE KEY, DSA PRIVATE KEY, PRIVATE KEY, ENCRYPTED PRIVATE KEY)
                 try {
-                    final byte[] derInput = str.getBytes();
-                    keyPair = PEMInputOutput.readPrivateKeyFromDER(derInput, pass);
+                    keyPair = readPrivateKey(context, str.toString(), pass, block);
                 } catch (IOException e) {
-                    LOG.debugStack(runtime, "readPrivateKeyFromDER", e); /* ignore */
+                    LOG.debugStack(runtime, "readPrivateKey", e); /* ignore */
+                    keyPair = null;
                 }
+                // DER-encoded PKCS#8 PrivateKeyInfo or EncryptedPrivateKeyInfo
+                if (keyPair == null) {
+                    try {
+                        final byte[] derInput = str.getBytes();
+                        keyPair = readPrivateKeyFromDER(context, derInput, pass, block);
+                    } catch (IOException e) {
+                        LOG.debugStack(runtime, "readPrivateKeyFromDER", e); /* ignore */
+                    }
+                }
+            } finally {
+                StringHelper.clearChars(pass);
             }
             // d2i_PrivateKey_bio - PKCS#1 RSA, DSA and SEC1 EC keys (as written by #to_der)
             if (keyPair == null) {
@@ -935,9 +936,52 @@ public abstract class PKey extends RubyObject {
         catch (RaiseException ex) { return false; }
     }
 
+    // lazy password callback for key reading: block if given, else tty prompt (as MRI's ossl_pem_passwd_cb)
+    protected static char[] readPassword(final ThreadContext context, final Block block) {
+        if (block != null && block.isGiven()) {
+            try {
+                return password(context, null, block, false);
+            } catch (RaiseException ex) {
+                return null; // matches MRI ossl_pem_passwd_cb suppressing block exceptions
+            }
+        }
+        if (ttySTDIN(context)) return passwordPrompt(context);
+        return null;
+    }
+
     static KeyPair readPrivateKey(final String str, final char[] passwd)
         throws PEMInputOutput.PasswordRequiredException, IOException {
         return PEMInputOutput.readPrivateKey(new StringReader(str), passwd);
+    }
+
+    static KeyPair readPrivateKey(final ThreadContext context, final String str, final char[] passwd, final Block block)
+        throws IOException {
+        try {
+            return readPrivateKey(str, passwd);
+        } catch (PEMInputOutput.PasswordRequiredException retry) {
+            final char[] retryPass = readPassword(context, block);
+            if (retryPass == null) throw retry;
+            try {
+                return readPrivateKey(str, retryPass);
+            } finally {
+                StringHelper.clearChars(retryPass);
+            }
+        }
+    }
+
+    static KeyPair readPrivateKeyFromDER(final ThreadContext context, final byte[] der, final char[] passwd, final Block block)
+        throws IOException {
+        try {
+            return PEMInputOutput.readPrivateKeyFromDER(der, passwd);
+        } catch (PEMInputOutput.PasswordRequiredException retry) {
+            final char[] retryPass = readPassword(context, block);
+            if (retryPass == null) throw retry;
+            try {
+                return PEMInputOutput.readPrivateKeyFromDER(der, retryPass);
+            } finally {
+                StringHelper.clearChars(retryPass);
+            }
+        }
     }
 
     static KeyPair readPrivateKey(final RubyString str, final char[] passwd)
