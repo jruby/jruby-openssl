@@ -167,6 +167,34 @@ class TestSSL < TestCase
           sock&.close rescue nil
         end
       end
+
+      # net/protocol ssl_socket_connect path; mismatch must tear down socket
+      connect_nb = ->(ssl) do
+        loop do
+          case ssl.connect_nonblock(exception: false)
+          when :wait_readable then IO.select([ssl.to_io], nil, nil, 5)
+          when :wait_writable then IO.select(nil, [ssl.to_io], nil, 5)
+          else break
+          end
+        end
+      end
+
+      ["a.example.com", "x.example.com"].each do |name|
+        begin
+          sock = TCPSocket.new("127.0.0.1", port)
+          ssl = OpenSSL::SSL::SSLSocket.new(sock, ctx)
+          ssl.hostname = name
+          if name == "a.example.com"
+            connect_nb.call(ssl)
+          else
+            assert_raise(OpenSSL::SSL::SSLError) { connect_nb.call(ssl) }
+            assert_raise(OpenSSL::SSL::SSLError, IOError) { ssl.syswrite("x") }
+          end
+        ensure
+          ssl&.close rescue nil
+          sock&.close rescue nil
+        end
+      end
     end
   end
 
@@ -662,21 +690,50 @@ class TestSSL < TestCase
     @svr_cert = issue_cert(@svr, @svr_key, 4, exts, @ca_cert, @ca_key,
                            not_before: now, not_after: now + 1800)
 
-    start_server0(PORT, OpenSSL::SSL::VERIFY_NONE, true) do |server, port|
-      ctx = OpenSSL::SSL::SSLContext.new
+    ctx_proc = proc { |sctx| sctx.options &= ~OpenSSL::SSL::OP_NO_TICKET }
+    start_server0(PORT, OpenSSL::SSL::VERIFY_NONE, true, ctx_proc: ctx_proc) do |_server, port|
+      ctx = OpenSSL::SSL::SSLContext.new("TLSv1_2")
       ctx.verify_hostname = true
       ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
       ctx.cert_store = OpenSSL::X509::Store.new
       ctx.cert_store.add_cert(@ca_cert)
 
-      sock = TCPSocket.new("127.0.0.1", port)
-      ssl = OpenSSL::SSL::SSLSocket.new(sock, ctx)
-      ssl.hostname = "b.example.com"
-      assert_raise(OpenSSL::SSL::SSLError) { ssl.connect }
-      assert_equal OpenSSL::X509::V_ERR_HOSTNAME_MISMATCH, ssl.verify_result
-    ensure
-      ssl&.close rescue nil
-      sock&.close rescue nil
+      sess = nil
+      begin
+        sock1 = TCPSocket.new("127.0.0.1", port)
+        ssl1 = OpenSSL::SSL::SSLSocket.new(sock1, ctx)
+        ssl1.hostname = "a.example.com"
+        ssl1.connect
+        assert_equal OpenSSL::X509::V_OK, ssl1.verify_result
+        sess = ssl1.session
+      ensure
+        ssl1&.close rescue nil
+        sock1&.close rescue nil
+      end
+
+      begin
+        sock2 = TCPSocket.new("127.0.0.1", port)
+        ssl2 = OpenSSL::SSL::SSLSocket.new(sock2, ctx)
+        ssl2.hostname = "b.example.com"
+        assert_raise(OpenSSL::SSL::SSLError) { ssl2.connect }
+        assert_equal OpenSSL::X509::V_ERR_HOSTNAME_MISMATCH, ssl2.verify_result
+      ensure
+        ssl2&.close rescue nil
+        sock2&.close rescue nil
+      end
+
+      # resumed session skips trust manager; must not inherit prior mismatch from shared ctx
+      begin
+        sock3 = TCPSocket.new("127.0.0.1", port)
+        ssl3 = OpenSSL::SSL::SSLSocket.new(sock3, ctx)
+        ssl3.hostname = "a.example.com"
+        ssl3.session = sess if sess
+        ssl3.connect
+        assert_equal OpenSSL::X509::V_OK, ssl3.verify_result
+      ensure
+        ssl3&.close rescue nil
+        sock3&.close rescue nil
+      end
     end
   end
 
