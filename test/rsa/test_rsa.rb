@@ -630,6 +630,55 @@ class TestRSA < TestCase
     end
   end
 
+  def test_password_prompt_stdin_noecho_eof_and_limit
+    require 'stringio'
+    rsa = Fixtures.pkey("rsa2048")
+    pass = "password-long-enough-for-fips"
+
+    orig_stdin, orig_stderr, orig_stdout, orig_argv = $stdin, $stderr, $stdout, ARGV.dup
+    begin
+      ARGV.replace([__FILE__]) # must not read ARGF/ARGV files
+      err = StringIO.new
+      out = StringIO.new
+      noecho_before_prompt = false
+      tty = Object.new
+      tty.define_singleton_method(:tty?) { true }
+      tty.define_singleton_method(:noecho) do |&blk|
+        noecho_before_prompt = err.string.empty?
+        blk.call
+      end
+      tty.define_singleton_method(:gets) { "#{pass}\n".freeze }
+
+      $stdin, $stderr, $stdout = tty, err, out
+      pem = rsa.private_to_pem("aes-128-cbc")
+      assert noecho_before_prompt, "expected noecho before prompt output"
+      assert_equal "", out.string
+      assert_match(/Enter PEM pass phrase:/, err.string)
+      assert_same_rsa rsa, OpenSSL::PKey.read(pem, pass)
+
+      # EOF on $stdin must raise PKeyError (not TypeError)
+      eof_tty = Object.new
+      eof_tty.define_singleton_method(:tty?) { true }
+      eof_tty.define_singleton_method(:gets) { nil }
+      $stdin = eof_tty
+      assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_pem("aes-128-cbc") }
+      unless fips?
+        trad = rsa.export("aes-128-cbc", pass)
+        assert_raise(OpenSSL::PKey::RSAError) { OpenSSL::PKey::RSA.new(trad) }
+      end
+
+      # > PEM_BUFSIZE (1024 bytes) must raise PKeyError
+      long_tty = Object.new
+      long_tty.define_singleton_method(:tty?) { true }
+      long_tty.define_singleton_method(:gets) { ("x" * 1025) + "\n" }
+      $stdin = long_tty
+      assert_raise(OpenSSL::PKey::PKeyError) { rsa.private_to_pem("aes-128-cbc") }
+    ensure
+      $stdin, $stderr, $stdout = orig_stdin, orig_stderr, orig_stdout
+      ARGV.replace(orig_argv)
+    end
+  end if defined?(JRUBY_VERSION)
+
   def test_RSAPrivateKey_encrypted
     omit_on_fips 'traditional encrypted PEM derives its key with MD5'
     rsa1024 = Fixtures.pkey("rsa1024")

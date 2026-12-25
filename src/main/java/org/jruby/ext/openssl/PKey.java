@@ -52,13 +52,18 @@ import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.ASN1Sequence;
 import org.jruby.Ruby;
 import org.jruby.RubyClass;
+import org.jruby.RubyIO;
 import org.jruby.RubyModule;
 import org.jruby.RubyObject;
 import org.jruby.RubyString;
 import org.jruby.anno.JRubyMethod;
 import org.jruby.exceptions.RaiseException;
 import org.jruby.ext.openssl.log.Logger;
+import org.jruby.runtime.Binding;
 import org.jruby.runtime.Block;
+import org.jruby.runtime.BlockBody;
+import org.jruby.runtime.BlockCallback;
+import org.jruby.runtime.CallBlock;
 import org.jruby.runtime.ObjectAllocator;
 import org.jruby.runtime.ThreadContext;
 import org.jruby.runtime.builtin.IRubyObject;
@@ -872,19 +877,52 @@ public abstract class PKey extends RubyObject {
         return passwordPrompt(context, "Enter PEM pass phrase:");
     }
 
-    protected static char[] passwordPrompt(final ThreadContext context, final String prompt) {
-        Console console = System.console();
-        if (console != null) {
-            return console.readPassword(prompt);
+    static char[] passwordPrompt(final ThreadContext context, final String prompt) {
+        final Ruby runtime = context.runtime;
+        final IRubyObject stdin = runtime.getGlobalVariables().get("$stdin");
+        if (stdin == null || stdin.isNil()) return null;
+
+        if (stdin == runtime.getObject().getConstantAt("STDIN") && System.console() != null) {
+            final char[] pass = System.console().readPassword("%s", prompt);
+            if (pass != null && pass.length > PEM_BUFSIZE) {
+                StringHelper.clearChars(pass);
+                throw newPKeyError(runtime, "password must not be longer than " + PEM_BUFSIZE + " bytes");
+            }
+            return pass;
         }
 
-        // fall back on simple IO, but may be broken (jruby/jruby#5588)
-        final RubyModule Kernel = context.runtime.getKernel();
-        // NOTE: just a fast and simple print && gets - hopefully better than nothing!
-        Kernel.callMethod("print", context.runtime.newString(prompt));
-        final RubyString gets = Kernel.callMethod(context, "gets").convertToString();
-        gets.chomp_bang(context);
-        return gets.decodeString().toCharArray();
+        final IRubyObject line = readPromptLine(context, stdin, prompt);
+        if (line == null || line.isNil()) return null;
+
+        final ByteList lineBytes = line.convertToString().chomp(context).convertToString().getByteList();
+        if (lineBytes.getRealSize() > PEM_BUFSIZE) {
+            throw newPKeyError(runtime, "password must not be longer than " + PEM_BUFSIZE + " bytes");
+        }
+        return StringHelper.toPasswordChars(lineBytes);
+    }
+
+    private static IRubyObject readPromptLine(final ThreadContext context, final IRubyObject stdin, final String prompt) {
+        final Ruby runtime = context.runtime;
+        final IRubyObject stderr = runtime.getGlobalVariables().get("$stderr");
+        if (!stdin.respondsTo("noecho")) {
+            try { runtime.getLoadService().require("io/console"); }
+            catch (RaiseException ignore) { /* io/console unavailable */ }
+        }
+        if (stdin.respondsTo("noecho")) {
+            final Block block = CallBlock.newCallClosure(
+                stdin, runtime.getIO(), org.jruby.runtime.Signature.NO_ARGUMENTS,
+                (ctx, args, blk) -> {
+                    if (stderr != null && !stderr.isNil()) stderr.callMethod(ctx, "print", runtime.newString(prompt));
+                    return stdin.callMethod(ctx, "gets");
+                }, context
+            );
+            final IRubyObject line = stdin.callMethod(context, "noecho", IRubyObject.NULL_ARRAY, block);
+            if (stderr != null && !stderr.isNil()) stderr.callMethod(context, "puts");
+            return line;
+        }
+        if (stdin instanceof RubyIO) return null; // avoid echoing plaintext on real IO without noecho
+        if (stderr != null && !stderr.isNil()) stderr.callMethod(context, "print", runtime.newString(prompt));
+        return stdin.callMethod(context, "gets");
     }
 
     protected static boolean ttySTDIN(final ThreadContext context) {
