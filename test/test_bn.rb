@@ -289,6 +289,46 @@ class TestBN < TestCase
     assert_equal(e2, OpenSSL::BN.new("\x00\x00\x00\x0E\a\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", 0))
   end
 
+  def test_mpi_roundtrip
+    assert_equal "\x00\x00\x00\x00".b, OpenSSL::BN.new(0).to_s(0)
+    assert_equal "\x00\x00\x00\x01\x81".b, OpenSSL::BN.new(-1).to_s(0)
+    assert_equal "\x00\x00\x00\x02\x00\x80".b, OpenSSL::BN.new(128).to_s(0)
+    assert_equal "\x00\x00\x00\x02\x80\x80".b, OpenSSL::BN.new(-128).to_s(0)
+
+    [0, 1, -1, 127, -127, 128, -128, 255, -255, 256, -256,
+     2**104 - 1, -(2**104 - 1), 2**107 - 1, -(2**107 - 1)].each do |n|
+      mpi = OpenSSL::BN.new(n).to_s(0)
+      assert_equal n, OpenSSL::BN.new(mpi, 0).to_i
+    end
+
+    # sliced string with non-zero byte offset
+    sliced = "xx\x00\x00\x00\x02\x80\x80".b[2..-1]
+    assert_equal(-128, OpenSSL::BN.new(sliced, 0).to_i)
+
+    # negative zero normalizes to non-negative zero
+    ["\x00\x00\x00\x01\x80".b, "\x00\x00\x00\x02\x80\x00".b].each do |raw|
+      bn = OpenSSL::BN.new(raw, 0)
+      assert_equal 0, bn.to_i
+      assert_equal false, bn.negative?
+    end
+  end
+
+  def test_mpi_errors
+    [
+      "".b,
+      "ab".b,
+      "\x00\x00\x00".b,
+      "\x00\x00\x00\x01".b,
+      "\x00\x00\x00\x00\x01".b,
+      "\x00\x00\x00\x05\x01".b,
+      "\x7f\xff\xff\xff".b,
+      "\x80\x00\x00\x00".b,
+      "\xff\xff\xff\xff".b,
+    ].each do |raw|
+      assert_raise(OpenSSL::BNError) { OpenSSL::BN.new(raw, 0) }
+    end
+  end
+
   def test_new_bn
     e1 = OpenSSL::BN.new(999.to_s(16), 16)
     e2 = OpenSSL::BN.new((2**107-1).to_s(16), 16)

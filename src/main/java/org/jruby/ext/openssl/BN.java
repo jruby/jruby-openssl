@@ -156,24 +156,35 @@ public class BN extends RubyObject {
         return this;
     }
 
+    // matches OpenSSL BN_mpi2bn (MRI ossl_bn_initialize base 0)
     private static BigInteger initBigIntegerMPI(final Ruby runtime, RubyString str) {
         final ByteList byteList = str.getByteList();
+        final int realSize = byteList.getRealSize();
         final int off = byteList.getBegin();
         final byte[] b = byteList.getUnsafeBytes();
 
-        long len = ((b[off] & 0xFFl) << 24) | ((b[off+1] & 0xFF) << 16) | ((b[off+2] & 0xFF) << 8) | (b[off+3] & 0xFF);
-        final byte[] bytes = new byte[(int) len];
-        System.arraycopy(b, off + 4, bytes, 0, bytes.length);
+        if (realSize < 4 || (b[off] & 0x80) != 0) {
+            throw newBNError(runtime, "invalid length");
+        }
+        final int len = ((b[off] & 0xFF) << 24) | ((b[off + 1] & 0xFF) << 16) |
+                ((b[off + 2] & 0xFF) << 8) | (b[off + 3] & 0xFF);
+        if (len != realSize - 4) {
+            throw newBNError(runtime, "encoding error");
+        }
+        if (len == 0) {
+            return BigInteger.ZERO;
+        }
+        final byte[] bytes = new byte[len];
+        System.arraycopy(b, off + 4, bytes, 0, len);
 
         final int signum;
-        if ( (bytes[0] & 0x80) == 0x80 ) {
-            signum = -1; bytes[0] &= 0x7f;
-        }
-        else {
+        if ((bytes[0] & 0x80) != 0) {
+            signum = -1;
+            bytes[0] &= 0x7f;
+        } else {
             signum = +1;
         }
         return new BigInteger(signum, bytes);
-
     }
 
     private static BigInteger initBigIntegerBase(final Ruby runtime, RubyString str, final int base) {
@@ -214,37 +225,9 @@ public class BN extends RubyObject {
     private RubyString to_s(final int base) {
         final Ruby runtime = getRuntime();
 
-        byte[] bytes;
         switch (base) {
         case 0:
-            bytes = this.value.abs().toByteArray();
-            int offset = 0;
-            if (bytes[0] == 0) {
-                offset = 1;
-            }
-            int length = bytes.length - offset;
-            boolean negative = BigInteger.ZERO.compareTo(this.value) > 0;
-            // for positive values with most significant bit in first byte,
-            // add leading '\0'
-            boolean need0 = !negative && (bytes[offset] & 0x80) != 0;
-            if (negative) {
-                // for negative values, set most significant bit in first byte
-                bytes[offset] |= 0x80;
-            } else if (need0) {
-                length++;
-            }
-            byte[] data = new byte[5 + length];
-            data[0] = (byte)(0xff & (length >> 24));
-            data[1] = (byte)(0xff & (length >> 16));
-            data[2] = (byte)(0xff & (length >>  8));
-            data[3] = (byte)(0xff & (length >>  0));
-            if (need0) {
-                data[4] = 0;
-                System.arraycopy(bytes, offset, data, 5, length - 1);
-            } else {
-                System.arraycopy(bytes, offset, data, 4, length);
-            }
-            return runtime.newString(new ByteList(data, 0, 4 + length, false));
+            return runtime.newString(new ByteList(toMPIBytes(this.value), false));
         case 2:
             // again, following MRI implementation, wherein base 2 deals
             // with strings as byte arrays rather than ASCII-encoded binary
@@ -267,6 +250,26 @@ public class BN extends RubyObject {
         default:
             throw runtime.newArgumentError("illegal radix: " + base);
         }
+    }
+
+    // matches OpenSSL BN_bn2mpi (MRI ossl_bn_to_s base 0)
+    private static byte[] toMPIBytes(final BigInteger value) {
+        if (value.signum() == 0) {
+            return new byte[4];
+        }
+        final byte[] bytes = value.abs().toByteArray();
+        if (value.signum() < 0) {
+            // high bit is sign; abs().toByteArray() already prepends 0x00 when MSB is set
+            bytes[0] |= 0x80;
+        }
+        final int len = bytes.length;
+        final byte[] data = new byte[4 + len];
+        data[0] = (byte) (len >>> 24);
+        data[1] = (byte) (len >>> 16);
+        data[2] = (byte) (len >>>  8);
+        data[3] = (byte)  len;
+        System.arraycopy(bytes, 0, data, 4, len);
+        return data;
     }
 
     @Override
