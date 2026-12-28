@@ -916,32 +916,40 @@ public class SSLSocket extends RubyObject {
         netReadData.flip();
 
         SSLEngineResult result;
-        do {
-            result = engine.unwrap(netReadData, appReadData);
-            if ( result.getStatus() == SSLEngineResult.Status.BUFFER_OVERFLOW ) {
-                // record produced more data - grow and retry, otherwise full appReadData
-                // would make read() return 0 with buffered net data -> busy-loop
-                appReadData = ensureCapacity(appReadData, appReadData.position() + engine.getSession().getApplicationBufferSize());
+        boolean unwrapped = false;
+        try {
+            do {
+                result = engine.unwrap(netReadData, appReadData);
+                if ( result.getStatus() == SSLEngineResult.Status.BUFFER_OVERFLOW ) {
+                    // record produced more data - grow and retry, otherwise full appReadData
+                    // would make read() return 0 with buffered net data -> busy-loop
+                    appReadData = ensureCapacity(appReadData, appReadData.position() + engine.getSession().getApplicationBufferSize());
+                }
             }
-        }
-        while ( result.getStatus() == SSLEngineResult.Status.BUFFER_OVERFLOW ||
-              ( result.getStatus() == SSLEngineResult.Status.OK &&
-				result.getHandshakeStatus() == SSLEngineResult.HandshakeStatus.NEED_UNWRAP &&
-				result.bytesProduced() == 0 ) );
+            while ( result.getStatus() == SSLEngineResult.Status.BUFFER_OVERFLOW ||
+                  ( result.getStatus() == SSLEngineResult.Status.OK &&
+                    result.getHandshakeStatus() == SSLEngineResult.HandshakeStatus.NEED_UNWRAP &&
+                    result.bytesProduced() == 0 ) );
 
-        if ( result.getHandshakeStatus() == SSLEngineResult.HandshakeStatus.FINISHED ) {
-            finishInitialHandshake();
+            if ( result.getHandshakeStatus() == SSLEngineResult.HandshakeStatus.FINISHED ) {
+                finishInitialHandshake();
+            }
+            if ( appReadData.position() == 0 &&
+                result.getStatus() == SSLEngineResult.Status.OK &&
+                netReadData.hasRemaining() ) {
+                result = engine.unwrap(netReadData, appReadData);
+            }
+            unwrapped = true;
         }
-        if ( appReadData.position() == 0 &&
-            result.getStatus() == SSLEngineResult.Status.OK &&
-            netReadData.hasRemaining() ) {
-            result = engine.unwrap(netReadData, appReadData);
+        finally { // back to the between-reads buffer modes, also when unwrap throws (e.g. bad_record_mac)
+            netReadData.compact();
+            // NOTE: a failed unwrap leaves nothing to read (not the cleared buffer's stale plaintext)
+            if ( ! unwrapped ) appReadData.position(0);
+            appReadData.flip();
         }
         status = result.getStatus();
         handshakeStatus = result.getHandshakeStatus();
 
-        netReadData.compact();
-        appReadData.flip();
         if ( status == SSLEngineResult.Status.CLOSED ) {
             return appReadData.hasRemaining() ? appReadData.remaining() : -1;
         }
@@ -1083,7 +1091,8 @@ public class SSLSocket extends RubyObject {
             }
 
             // So we need to make sure to only block when there is no data left to process
-            if ( engine == null || ! ( appReadData.hasRemaining() || netReadData.position() > 0 ) ) {
+            // an inbound done engine (e.g. after a fatal alert) reads EOF without waiting
+            if ( engine == null || ! ( appReadData.hasRemaining() || netReadData.position() > 0 || engine.isInboundDone() ) ) {
                 final Object ex = waitSelect(SelectionKey.OP_READ, blocking, exception);
                 if ( ex instanceof IRubyObject ) return (IRubyObject) ex; // :wait_readable
             }

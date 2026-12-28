@@ -671,6 +671,53 @@ class TestSSL < TestCase
     assert_buffered_data_before_eof(:read_nonblock, true, truncated_record: true)
   end
 
+  def test_sysread_after_bad_record_mac_does_not_return_stale_data
+    # NOTE: without a version it's SunJSSE, otherwise BC-JSSE (by default)
+    [ nil, :TLSv1_2 ].each do |version|
+      server_ctx = OpenSSL::SSL::SSLContext.new
+      server_ctx.cert = @svr_cert
+      server_ctx.key = @svr_key
+      server_ctx.max_version = OpenSSL::SSL::TLS1_2_VERSION
+      tcp_server = TCPServer.new("127.0.0.1", 0)
+      ssl_server = OpenSSL::SSL::SSLServer.new(tcp_server, server_ctx)
+      ssl_server.start_immediately = false
+
+      queue = Queue.new
+      server_thread = Thread.new do
+        tcp = ssl_server.accept
+        peer = tcp.accept
+        peer.syswrite("payload")
+        queue.pop
+        tcp.to_io.write("\x17\x03\x03\x00\x20".b + "\xAB".b * 32) # application data record failing its MAC
+        queue.pop
+      ensure
+        tcp&.to_io&.close
+      end
+
+      client_ctx = version ? OpenSSL::SSL::SSLContext.new(version) : OpenSSL::SSL::SSLContext.new
+      client_ctx.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      client_ctx.max_version = OpenSSL::SSL::TLS1_2_VERSION
+      sock = TCPSocket.new("127.0.0.1", tcp_server.addr[1])
+      ssl = OpenSSL::SSL::SSLSocket.new(sock, client_ctx)
+      ssl.connect
+
+      assert_equal "payload", ssl.sysread(100)
+      queue << :corrupt
+      assert_raise(OpenSSL::SSL::SSLError) { ssl.sysread(100) }
+      assert_equal 0, ssl.pending, "version: #{version.inspect}"
+      # EOF right away (peer is still connected), as in MRI
+      assert_nil ssl.read_nonblock(100, exception: false), "version: #{version.inspect}"
+      assert_raise(EOFError, "version: #{version.inspect}") { ssl.sysread(100) }
+    ensure
+      queue&.<< :close
+      ssl&.close rescue nil
+      sock&.close rescue nil
+      server_thread&.join rescue nil
+      ssl_server&.close rescue nil
+      tcp_server&.close rescue nil
+    end
+  end
+
   def assert_buffered_data_before_eof(read_method, ignore_eof, truncated_record: false)
     server_ctx = OpenSSL::SSL::SSLContext.new
     server_ctx.cert = @svr_cert
