@@ -308,20 +308,25 @@ YoaOffgTf5qxiwkjnlVZQc3whgnEt9FpVMvQ9eknyeGB5KHfayAc3+hUAvI3/Cr3
       should_verify_common_name = true
       cert.extensions.each{|ext|
         next if ext.oid != "subjectAltName"
-        ext.value.split(/,\s+/).each { |general_name|
-          #case san.tag
-          # MRI 2.2.3 (JRuby parses ASN.1 differently)
-          #when 2 # dNSName in GeneralName (RFC5280)
-          if /\ADNS:(.*)/ =~ general_name
+        begin
+          sequence = OpenSSL::ASN1.decode(ext.value_der)
+        rescue OpenSSL::ASN1::ASN1Error, ArgumentError
+          return false # undecodable SAN never matches
+        end
+        return false unless sequence.is_a?(OpenSSL::ASN1::Sequence)
+        sequence.value.each{|san|
+          next unless san.tag_class == :CONTEXT_SPECIFIC && san.value.is_a?(String)
+          case san.tag
+          when 2 # dNSName in GeneralName (RFC5280)
             should_verify_common_name = false
-            return true if verify_hostname(hostname, $1)
-          # MRI 2.2.3 (JRuby parses ASN.1 differently)
-          #when 7 # iPAddress in GeneralName (RFC5280)
-          elsif /\AIP(?: Address)?:(.*)/ =~ general_name
+            return true if verify_hostname(hostname, san.value)
+          when 7 # iPAddress in GeneralName (RFC5280)
             should_verify_common_name = false
-            begin
-              return true if IPAddr.new($1) == IPAddr.new(hostname)
-            rescue IPAddr::InvalidAddressError
+            if san.value.size == 4 || san.value.size == 16
+              begin
+                return true if san.value == IPAddr.new(hostname).hton
+              rescue IPAddr::InvalidAddressError
+              end
             end
           end
         }

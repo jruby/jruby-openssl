@@ -387,6 +387,50 @@ class TestX509Extension < TestCase
     assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, 'other.example.com')
   end
 
+  def uri_name(uri); OpenSSL::ASN1::ASN1Data.new(uri, 6, :CONTEXT_SPECIFIC) end
+  def email_name(mail); OpenSSL::ASN1::ASN1Data.new(mail, 1, :CONTEXT_SPECIFIC) end
+
+  # [4] EXPLICIT Name
+  def dir_name(cn)
+    name = OpenSSL::X509::Name.new([ [ 'CN', cn ] ])
+    OpenSSL::ASN1::ASN1Data.new([ OpenSSL::ASN1.decode(name.to_der) ], 4, :CONTEXT_SPECIFIC)
+  end
+
+  def test_verify_certificate_identity_injected_san_text_keeps_cn_fallback
+    cert = cert_with_san(email_name('x, DNS:other.test'))
+    assert_equal true, OpenSSL::SSL.verify_certificate_identity(cert, 'not.the.name')
+    assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, 'other.test')
+  end
+
+  def test_verify_certificate_identity_with_dns_and_ip_san
+    cert = cert_with_san(uri_name('https://a.example/'), dns_name('*.example.com'),
+                         OpenSSL::ASN1::ASN1Data.new("\x7F\x00\x00\x01".b, 7, :CONTEXT_SPECIFIC))
+    assert_equal true, OpenSSL::SSL.verify_certificate_identity(cert, 'www.example.com')
+    assert_equal true, OpenSSL::SSL.verify_certificate_identity(cert, '127.0.0.1')
+    assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, 'a.example')
+    assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, 'not.the.name')
+  end
+
+  def test_verify_certificate_identity_with_malformed_san
+    cert = OpenSSL::X509::Certificate.new
+    cert.subject = OpenSSL::X509::Name.parse('/CN=not.the.name')
+    cert.add_extension OpenSSL::X509::Extension.new('subjectAltName', "\x30\x05\x82\x07ab".b, false)
+    assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, 'not.the.name')
+  end
+
+  # text inside non-DNS SAN entries must not match as dNSName/iPAddress
+  def test_verify_certificate_identity_ignores_injected_san_text
+    [ uri_name('https://rogue.example/x, DNS:victim.test'),
+      email_name('x, DNS:victim.test'),
+      other_name(MS_UPN_OID, 'x, DNS:victim.test'),
+      dir_name('Foo, DNS:victim.test') ].each do |entry|
+      cert = cert_with_san(entry)
+      assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, 'victim.test'), san_of(cert).value
+    end
+    cert = cert_with_san(other_name(MS_UPN_OID, 'x, IP:127.0.0.1'))
+    assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, '127.0.0.1')
+  end
+
   def test_name_constraints_value
     ext = OpenSSL::X509::ExtensionFactory.new.
         create_extension('nameConstraints', 'permitted;DNS:example.com,permitted;DNS:bla.example.net', true)
