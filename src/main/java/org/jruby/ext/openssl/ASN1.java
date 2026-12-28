@@ -1736,12 +1736,35 @@ public class ASN1 {
 
         ASN1Encodable toASN1(final ThreadContext context) {
             if (needsRawEncoding(context)) return readRawDER(context);
-            return toASN1TaggedObject(context);
+            return toTaggedASN1(context, getTagClass(context));
+        }
+
+        boolean needsRawEncoding(final ThreadContext context) {
+            return isEncodedByHand(context) || isTagClassUnsupported(context);
         }
 
         // BC can not build these (e.g. a :UNIVERSAL tagged object), encoded by hand as MRI does
-        boolean needsRawEncoding(final ThreadContext context) {
+        private boolean isEncodedByHand(final ThreadContext context) {
             return isUniversal(context) || isInfiniteLength() || hasRawEntries(context, value(context));
+        }
+
+        // BC-FIPS only builds CONTEXT_SPECIFIC tagged objects
+        boolean isTagClassUnsupported(final ThreadContext context) {
+            return !isUniversal(context) && !ASN1Shim.isTagClassSupported(getTagClass(context));
+        }
+
+        private boolean hasUnsupportedTagClass(final ThreadContext context) {
+            if (isTagClassUnsupported(context)) return true;
+            final IRubyObject value = value(context);
+            if (value instanceof ASN1Data) return ((ASN1Data) value).hasUnsupportedTagClass(context);
+            if (value instanceof RubyArray) {
+                final RubyArray entries = (RubyArray) value;
+                for (int i = 0; i < entries.size(); i++) {
+                    IRubyObject entry = entries.eltInternal(i);
+                    if (entry instanceof ASN1Data && ((ASN1Data) entry).hasUnsupportedTagClass(context)) return true;
+                }
+            }
+            return false;
         }
 
         static boolean hasRawEntries(final ThreadContext context, final IRubyObject value) {
@@ -1755,6 +1778,10 @@ public class ASN1 {
         }
 
         final ASN1Encodable readRawDER(final ThreadContext context) {
+            // NOTE: BC-FIPS reads a PRIVATE tag back as APPLICATION, fail instead of re-tagging
+            if (hasUnsupportedTagClass(context)) {
+                throw newASN1Error(context.runtime, "unsupported tag class (only to_der encoding is supported)");
+            }
             try {
                 return readObject(toDER(context));
             } catch (IOException e) {
@@ -1762,9 +1789,8 @@ public class ASN1 {
             }
         }
 
-        final ASN1TaggedObject toASN1TaggedObject(final ThreadContext context) {
+        ASN1Encodable toTaggedASN1(final ThreadContext context, final int tagClass) {
             final int tag = getTag(context);
-            final int tagClass = getTagClass(context);
 
             final IRubyObject value = callMethod(context, "value");
             if (value instanceof RubyArray) {
@@ -1818,9 +1844,15 @@ public class ASN1 {
         }
 
         byte[] toDER(final ThreadContext context) throws IOException {
-            if (!(this instanceof Constructive) && !(this instanceof Primitive) && needsRawEncoding(context)) {
+            if (!(this instanceof Constructive) && !(this instanceof Primitive) && isEncodedByHand(context)) {
                 final IRubyObject val = value(context);
                 return toDERInternal(context, val instanceof RubyArray, isInfiniteLength(), val);
+            }
+
+            if (isTagClassUnsupported(context)) { // DER differs only in the tag class bits
+                final byte[] encoded = toTaggedASN1(context, ASN1Shim.TAG_CONTEXT_SPECIFIC).toASN1Primitive().getEncoded(ASN1Encoding.DER);
+                encoded[0] = (byte) ((encoded[0] & ~ASN1Shim.TAG_PRIVATE) | getTagClass(context));
+                return encoded;
             }
 
             return toASN1(context).toASN1Primitive().getEncoded(ASN1Encoding.DER);
@@ -2177,21 +2209,29 @@ public class ASN1 {
                 }
             }
 
-            return toASN1(context).toASN1Primitive().getEncoded(ASN1Encoding.DER);
+            return super.toDER(context);
         }
 
         @Override
         boolean needsRawEncoding(final ThreadContext context) {
-            return false;
+            return isTagClassUnsupported(context);
+        }
+
+        @Override
+        boolean isTagClassUnsupported(final ThreadContext context) {
+            return isTagged() && !ASN1Shim.isTagClassSupported(getTagClass(context));
         }
 
         @Override
         ASN1Encodable toASN1(final ThreadContext context) {
-            final ASN1Encodable primitive = toASN1Primitive(context);
-            if (isTagged()) {
-                return ASN1Shim.newDERTaggedObject(isExplicitTagging(), getTagClass(context), getTag(context), primitive);
-            }
-            return primitive;
+            if (needsRawEncoding(context)) return readRawDER(context);
+            if (isTagged()) return toTaggedASN1(context, getTagClass(context));
+            return toASN1Primitive(context);
+        }
+
+        @Override
+        ASN1Encodable toTaggedASN1(final ThreadContext context, final int tagClass) {
+            return ASN1Shim.newDERTaggedObject(isExplicitTagging(), tagClass, getTag(context), toASN1Primitive(context));
         }
 
         private ASN1Encodable toASN1Primitive(final ThreadContext context) {
@@ -2388,7 +2428,12 @@ public class ASN1 {
 
         @Override
         boolean needsRawEncoding(final ThreadContext context) {
-            return isInfiniteLength() || rawConstructive() || hasRawEntries(context, value(context));
+            return isInfiniteLength() || rawConstructive() || hasRawEntries(context, value(context)) || isTagClassUnsupported(context);
+        }
+
+        @Override
+        boolean isTagClassUnsupported(final ThreadContext context) {
+            return isTagged() && !ASN1Shim.isTagClassSupported(getTagClass(context));
         }
 
         @Override
@@ -2396,18 +2441,12 @@ public class ASN1 {
             if ( needsRawEncoding(context) ) return readRawDER(context);
 
             if ( isSequence() ) {
-                final ASN1Encodable seq = new DERSequence( toASN1EncodableVector(context) );
-                if ( isTagged() ) {
-                    return ASN1Shim.newDERTaggedObject(isExplicitTagging(), getTagClass(context), getTag(context), seq);
-                }
-                return seq;
+                if ( isTagged() ) return toTaggedASN1(context, getTagClass(context));
+                return new DERSequence( toASN1EncodableVector(context) );
             }
             if ( isSet() ) {
-                final ASN1Encodable set = new DLSet( toASN1EncodableVector(context) );
-                if ( isTagged() ) {
-                    return ASN1Shim.newDERTaggedObject(isExplicitTagging(), getTagClass(context), getTag(context), set);
-                }
-                return set;
+                if ( isTagged() ) return toTaggedASN1(context, getTagClass(context));
+                return new DLSet( toASN1EncodableVector(context) );
             }
             switch ( getTag(context) ) { // "raw" Constructive ?!?
             case OCTET_STRING:
@@ -2424,6 +2463,14 @@ public class ASN1 {
                 //return ASN1Set.getInstance(toASN1TaggedObject(context), isExplicitTagging());
             }
             throw new UnsupportedOperationException( this.inspect().toString() );
+        }
+
+        @Override
+        ASN1Encodable toTaggedASN1(final ThreadContext context, final int tagClass) {
+            if ( !isSequence() && !isSet() ) throw new UnsupportedOperationException( this.inspect().toString() );
+            final ASN1EncodableVector values = toASN1EncodableVector(context);
+            final ASN1Encodable inner = isSequence() ? new DERSequence(values) : new DLSet(values);
+            return ASN1Shim.newDERTaggedObject(isExplicitTagging(), tagClass, getTag(context), inner);
         }
 
         @Override

@@ -63,6 +63,11 @@ public final class ASN1Shim {
         return tagged.getTagClass();
     }
 
+    /** whether {@link #newDERTaggedObject} can build (and re-encode) a tagged object of this class */
+    public static boolean isTagClassSupported(int tagClass) {
+        return true;
+    }
+
     /** create a DERTaggedObject with explicit tag class */
     public static ASN1TaggedObject newDERTaggedObject(boolean explicit, int tagClass, int tagNo, ASN1Encodable obj) {
         return new DERTaggedObject(explicit, tagClass, tagNo, obj);

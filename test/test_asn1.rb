@@ -250,7 +250,6 @@ class TestASN1 < TestCase
   end
 
   def test_encode_asn1_data
-    skip_fips_non_context_specific_asn1_encoding
 
     ai = OpenSSL::ASN1::ASN1Data.new(i = "bla", 0, :APPLICATION)
     ai2 = OpenSSL::ASN1.decode(ai.to_der)
@@ -565,7 +564,6 @@ class TestASN1 < TestCase
     encode_test B(%w{ 00 00 }), OpenSSL::ASN1::ASN1Data.new(B(%w{}), 0, :UNIVERSAL)
     encode_test B(%w{ 01 00 }), OpenSSL::ASN1::ASN1Data.new(B(%w{}), 1, :UNIVERSAL)
 
-    skip_fips_non_context_specific_asn1_encoding
 
     encode_decode_test B(%w{ 41 00 }), OpenSSL::ASN1::ASN1Data.new(B(%w{}), 1, :APPLICATION)
     encode_decode_test B(%w{ 81 00 }), OpenSSL::ASN1::ASN1Data.new(B(%w{}), 1, :CONTEXT_SPECIFIC)
@@ -588,6 +586,7 @@ class TestASN1 < TestCase
     ], 1, :APPLICATION)
     obj.indefinite_length = true
     encode_test B(%w{ 61 80 C2 02 AB CD 00 00 }), obj
+    encode_test B(%w{ 30 04 C2 02 AB CD }), OpenSSL::ASN1::Sequence([OpenSSL::ASN1::ASN1Data.new(B(%w{ AB CD }), 2, :PRIVATE)])
     obj = OpenSSL::ASN1::ASN1Data.new(B(%w{ AB CD }), 1, :UNIVERSAL)
     obj.indefinite_length = true
     assert_raise(OpenSSL::ASN1::ASN1Error) { obj.to_der }
@@ -662,7 +661,6 @@ class TestASN1 < TestCase
     oct_str = OpenSSL::ASN1::OctetString.new("a", 0, :EXPLICIT)
     encode_test B(%w{ A0 03 04 01 61 }), oct_str
 
-    skip_fips_non_context_specific_asn1_encoding
 
     oct_str2 = OpenSSL::ASN1::OctetString.new("a", 1, :EXPLICIT, :APPLICATION)
     encode_test B(%w{ 61 03 04 01 61 }), oct_str2
@@ -680,7 +678,6 @@ class TestASN1 < TestCase
     int = OpenSSL::ASN1::Integer.new(1, 0, :IMPLICIT)
     encode_test B(%w{ 80 01 01 }), int
 
-    skip_fips_non_context_specific_asn1_encoding
 
     int2 = OpenSSL::ASN1::Integer.new(1, 1, :IMPLICIT, :APPLICATION)
     encode_test B(%w{ 41 01 01 }), int2
@@ -699,7 +696,6 @@ class TestASN1 < TestCase
     seq = OpenSSL::ASN1::Sequence.new(content, 2, :EXPLICIT)
     encode_test B(%w{ A2 07 30 05 13 03 61 62 63 }), seq
 
-    skip_fips_non_context_specific_asn1_encoding
 
     seq2 = OpenSSL::ASN1::Sequence.new(content, 3, :EXPLICIT, :APPLICATION)
     encode_test B(%w{ 63 07 30 05 13 03 61 62 63 }), seq2
@@ -716,10 +712,11 @@ class TestASN1 < TestCase
     seq = OpenSSL::ASN1::Sequence.new(content, 1, :IMPLICIT)
     encode_test B(%w{ A1 02 05 00 }), seq
 
-    skip_fips_non_context_specific_asn1_encoding
 
     seq2 = OpenSSL::ASN1::Sequence.new(content, 1, :IMPLICIT, :APPLICATION)
     encode_test B(%w{ 61 02 05 00 }), seq2
+    seq2 = OpenSSL::ASN1::Sequence.new([OpenSSL::ASN1::Integer.new(1, 32, :EXPLICIT, :PRIVATE)], 3, :IMPLICIT, :APPLICATION)
+    encode_test B(%w{ 63 06 FF 20 03 02 01 01 }), seq2
 
     content3 = [ OpenSSL::ASN1::Null.new(nil),
                  OpenSSL::ASN1::EndOfContent.new() ]
@@ -730,6 +727,15 @@ class TestASN1 < TestCase
     # Special behavior: Encoding universal types with non-default 'tag' attribute and nil tagging method.
     seq4 = OpenSSL::ASN1::Sequence.new([], 1)
     encode_test B(%w{ 21 00 }), seq4
+  end
+
+  # BC-FIPS can not hold a PRIVATE tagged object (re-encodes it as APPLICATION)
+  def test_fips_private_tag_class_not_retagged
+    omit_on_non_fips
+    value = OpenSSL::ASN1::Set([OpenSSL::ASN1::ASN1Data.new(B(%w{ AB CD }), 2, :PRIVATE)])
+    assert_equal B(%w{ 31 04 C2 02 AB CD }), value.to_der
+    attr = OpenSSL::X509::Attribute.new('challengePassword', value)
+    assert_raise(OpenSSL::ASN1::ASN1Error) { attr.to_der }
   end
 
   def test_octet_string_constructed_tagging
@@ -1593,11 +1599,6 @@ dPMQD5JX6g5HKnHFg2mZtoXQrWmJSn7p8GJK8yNTopEErA==
     values.each do |v|
       assert_equal(v, OpenSSL::ASN1.decode(type.new(v).to_der).value)
     end
-  end
-
-  # @note revisit with future BC-FIPS API updates
-  def skip_fips_non_context_specific_asn1_encoding
-    omit_on_fips 'BC-FIPS ASN.1 encoder cannot construct non-CONTEXT_SPECIFIC DERTaggedObject values'
   end
 
   # @note test fixture should be revised to an approved key size
