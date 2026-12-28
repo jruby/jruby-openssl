@@ -367,22 +367,33 @@ class TestX509Store < TestCase
       crl
     end
 
-    verify = lambda do |crl|
+    verify = lambda do |crl, cert|
       store = OpenSSL::X509::Store.new
       store.purpose = OpenSSL::X509::PURPOSE_ANY
       store.flags = OpenSSL::X509::V_FLAG_CRL_CHECK
       store.add_cert(ca)
       store.add_crl(crl)
-      [store.verify(ee), store.error]
+      [store.verify(cert), store.error]
     end
 
     # CRL scoped to the same distribution point the cert references -> in scope, revocation applies
-    ok, err = verify.call(idp_crl.call("http://ca/crlA.pem"))
+    ok, err = verify.call(idp_crl.call("http://ca/crlA.pem"), ee)
     assert_equal(false, ok)
     assert_equal(OpenSSL::X509::V_ERR_CERT_REVOKED, err)
 
     # CRL scoped to a different distribution point -> out of scope, must not revoke the cert
-    ok, err = verify.call(idp_crl.call("http://ca/crlB.pem"))
+    ok, err = verify.call(idp_crl.call("http://ca/crlB.pem"), ee)
+    assert_equal(false, ok)
+    assert_equal(OpenSSL::X509::V_ERR_DIFFERENT_CRL_SCOPE, err)
+
+    # BER constructed URI [6] in the cert's CRLDP, MRI reassembles it while BC refuses to parse -> out of scope
+    uri = OpenSSL::ASN1::ASN1Data.new([OpenSSL::ASN1::IA5String("http://ca/crlA.pem")], 6, :CONTEXT_SPECIFIC)
+    dp_name = OpenSSL::ASN1::ASN1Data.new([OpenSSL::ASN1::ASN1Data.new([uri], 0, :CONTEXT_SPECIFIC)], 0, :CONTEXT_SPECIFIC)
+    ber_ee = issue_cert(ee.subject, ee_key, 100, [["keyUsage", "digitalSignature", true]],
+                        ca, ca_key, not_before: now - 3600, not_after: now + 3600)
+    ber_ee.add_extension OpenSSL::X509::Extension.new("crlDistributionPoints", OpenSSL::ASN1::Sequence([OpenSSL::ASN1::Sequence([dp_name])]).to_der)
+    ber_ee.sign(ca_key, OpenSSL::Digest::SHA256.new)
+    ok, err = verify.call(idp_crl.call("http://ca/crlA.pem"), ber_ee)
     assert_equal(false, ok)
     assert_equal(OpenSSL::X509::V_ERR_DIFFERENT_CRL_SCOPE, err)
   end

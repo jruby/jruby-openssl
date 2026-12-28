@@ -2058,7 +2058,7 @@ public class StoreContext {
         try {
             ASN1OctetString oct = ASN1OctetString.getInstance(idpBytes);
             idp = IssuingDistributionPoint.getInstance(ASN1Sequence.getInstance(oct.getOctets()));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return IDP_SCOPE_UNUSABLE; // IDP_INVALID
         }
         if (idp.isIndirectCRL() || idp.getOnlySomeReasons() != null) {
@@ -2082,15 +2082,14 @@ public class StoreContext {
     private static boolean certReferencesDistPoint(final X509AuxCertificate cert, final DistributionPointName idpPoint) {
         final byte[] crlDistPoints = cert.getExtensionValue("2.5.29.31"); // cRLDistributionPoints
         if (crlDistPoints == null) return false; // no CRLDP -> can't be in scope of a partitioned CRL
-        final CRLDistPoint crlPoint;
-        try {
+        try { // BC parses names lazily, so a malformed one may only throw while matching
             ASN1OctetString oct = ASN1OctetString.getInstance(crlDistPoints);
-            crlPoint = CRLDistPoint.getInstance(ASN1Sequence.getInstance(oct.getOctets()));
-        } catch (IllegalArgumentException e) {
+            final CRLDistPoint crlPoint = CRLDistPoint.getInstance(ASN1Sequence.getInstance(oct.getOctets()));
+            for (DistributionPoint point : crlPoint.getDistributionPoints()) {
+                if (idpCheckDistributionPoint(point.getDistributionPoint(), idpPoint)) return true;
+            }
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return false;
-        }
-        for (DistributionPoint point : crlPoint.getDistributionPoints()) {
-            if (idpCheckDistributionPoint(point.getDistributionPoint(), idpPoint)) return true;
         }
         return false;
     }
