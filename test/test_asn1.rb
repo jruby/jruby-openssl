@@ -1434,6 +1434,33 @@ dPMQD5JX6g5HKnHFg2mZtoXQrWmJSn7p8GJK8yNTopEErA==
     assert_equal "\x30\x03\x02\x01\x01".b, seq_data.to_der
   end
 
+  # expected bytes are MRI's, BC can not build a :UNIVERSAL tagged object
+  def test_nested_universal_asn1_data_encoding
+    utc = OpenSSL::ASN1::ASN1Data.new('abc', 23, :UNIVERSAL) # not a valid UTCTime
+    encode_test B(%w{ 30 05 17 03 61 62 63 }), OpenSSL::ASN1::Sequence([utc])
+    encode_test B(%w{ 30 07 30 05 17 03 61 62 63 }), OpenSSL::ASN1::Sequence([OpenSSL::ASN1::Sequence([utc])])
+    encode_test B(%w{ a0 05 17 03 61 62 63 }), OpenSSL::ASN1::ASN1Data.new([utc], 0, :CONTEXT_SPECIFIC)
+    encode_test B(%w{ a0 07 30 05 17 03 61 62 63 }), OpenSSL::ASN1::Sequence([utc], 0, :EXPLICIT)
+    encode_test B(%w{ a0 05 17 03 61 62 63 }), OpenSSL::ASN1::Sequence([utc], 0, :IMPLICIT)
+
+    set = OpenSSL::ASN1::Set([OpenSSL::ASN1::ASN1Data.new('b', 4, :UNIVERSAL), OpenSSL::ASN1::ASN1Data.new('a', 4, :UNIVERSAL)])
+    encode_test B(%w{ 31 06 04 01 62 04 01 61 }), set # not sorted
+    # universal tag 0 is not an EOC terminator here
+    encode_test B(%w{ 30 05 00 00 02 01 01 }), OpenSSL::ASN1::Sequence([OpenSSL::ASN1::ASN1Data.new('', 0, :UNIVERSAL), OpenSSL::ASN1::Integer(1)])
+  end
+
+  def test_nested_indefinite_length_encoding
+    inf = OpenSSL::ASN1::Sequence([OpenSSL::ASN1::Integer(1)])
+    inf.indefinite_length = true
+    encode_test B(%w{ 30 07 30 80 02 01 01 00 00 }), OpenSSL::ASN1::Sequence([inf])
+    encode_test B(%w{ 31 07 30 80 02 01 01 00 00 }), OpenSSL::ASN1::Set([inf])
+    encode_test B(%w{ a0 07 30 80 02 01 01 00 00 }), OpenSSL::ASN1::ASN1Data.new([inf], 0, :CONTEXT_SPECIFIC)
+    encode_test B(%w{ a1 09 30 07 30 80 02 01 01 00 00 }), OpenSSL::ASN1::Sequence([inf], 1, :EXPLICIT)
+
+    octets = OpenSSL::ASN1::Constructive.new([OpenSSL::ASN1::OctetString('a')], OpenSSL::ASN1::OCTET_STRING)
+    encode_test B(%w{ 30 05 24 03 04 01 61 }), OpenSSL::ASN1::Sequence([octets])
+  end
+
   def test_subclassing_asn1_data_and_bitstring
     sub_data_class = Class.new(OpenSSL::ASN1::ASN1Data)
     data_inst = sub_data_class.new("hello", 4, :UNIVERSAL)

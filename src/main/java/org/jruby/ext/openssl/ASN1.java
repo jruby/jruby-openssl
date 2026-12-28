@@ -1735,7 +1735,32 @@ public class ASN1 {
         }
 
         ASN1Encodable toASN1(final ThreadContext context) {
+            if (needsRawEncoding(context)) return readRawDER(context);
             return toASN1TaggedObject(context);
+        }
+
+        // BC can not build these (e.g. a :UNIVERSAL tagged object), encoded by hand as MRI does
+        boolean needsRawEncoding(final ThreadContext context) {
+            return isUniversal(context) || isInfiniteLength() || hasRawEntries(context, value(context));
+        }
+
+        static boolean hasRawEntries(final ThreadContext context, final IRubyObject value) {
+            if (!(value instanceof RubyArray)) return false;
+            final RubyArray entries = (RubyArray) value;
+            for (int i = 0; i < entries.size(); i++) {
+                IRubyObject entry = entries.eltInternal(i);
+                if (entry instanceof EndOfContent) continue; // handled as a terminator
+                if (entry instanceof ASN1Data && ((ASN1Data) entry).needsRawEncoding(context)) return true;
+            }
+            return false;
+        }
+
+        final ASN1Encodable readRawDER(final ThreadContext context) {
+            try {
+                return readObject(toDER(context));
+            } catch (IOException e) {
+                throw newASN1Error(context.runtime, e.getMessage());
+            }
         }
 
         final ASN1TaggedObject toASN1TaggedObject(final ThreadContext context) {
@@ -1797,7 +1822,7 @@ public class ASN1 {
         }
 
         byte[] toDER(final ThreadContext context) throws IOException {
-            if (!(this instanceof Constructive) && !(this instanceof Primitive) && (isUniversal(context) || isInfiniteLength())) {
+            if (!(this instanceof Constructive) && !(this instanceof Primitive) && needsRawEncoding(context)) {
                 final IRubyObject val = value(context);
                 return toDERInternal(context, val instanceof RubyArray, isInfiniteLength(), val);
             }
@@ -2160,6 +2185,11 @@ public class ASN1 {
         }
 
         @Override
+        boolean needsRawEncoding(final ThreadContext context) {
+            return false;
+        }
+
+        @Override
         ASN1Encodable toASN1(final ThreadContext context) {
             final ASN1Encodable primitive = toASN1Primitive(context);
             if (isTagged()) {
@@ -2361,8 +2391,13 @@ public class ASN1 {
         }
 
         @Override
+        boolean needsRawEncoding(final ThreadContext context) {
+            return isInfiniteLength() || rawConstructive() || hasRawEntries(context, value(context));
+        }
+
+        @Override
         ASN1Encodable toASN1(final ThreadContext context) {
-            if ( isInfiniteLength() ) return super.toASN1(context);
+            if ( needsRawEncoding(context) ) return readRawDER(context);
 
             if ( isSequence() ) {
                 final ASN1Encodable seq = new DERSequence( toASN1EncodableVector(context) );
@@ -2423,6 +2458,8 @@ public class ASN1 {
                 return toDERInternal(context, true, isIndefiniteLength, null);
             }
 
+            if ( hasRawEntries(context, value(context)) ) return toRawDER(context, tagNo);
+
             if ( !isTagged() && isSet() ) {
                 return setToDER(context);
             }
@@ -2447,20 +2484,28 @@ public class ASN1 {
             return super.toDER(context);
         }
 
+        // entries concatenated as is (MRI semantics)
+        private byte[] toRawDER(final ThreadContext context, final int tagNo) throws IOException {
+            final IRubyObject defTag = defaultTag();
+            if ( defTag.isNil() || !isExplicitTagging() ) {
+                return toDERInternal(context, true, false, value(context));
+            }
+            final int innerTag = RubyNumeric.fix2int(defTag);
+            final byte[] inner = toDERInternal(context, innerTag, ASN1Shim.TAG_UNIVERSAL, true, false, value(context));
+            final ByteArrayOutputStream out = new ByteArrayOutputStream(inner.length + 8);
+            writeDERIdentifier(tagNo, getTagClass(context) | BERTags.CONSTRUCTED, out);
+            writeDERLength(inner.length, out);
+            out.write(inner);
+            return out.toByteArray();
+        }
+
         private byte[] setToDER(final ThreadContext context) throws IOException {
             final ASN1EncodableVector values = toASN1EncodableVector(context);
 
             final ByteArrayOutputStream content = new ByteArrayOutputStream(64);
             for (int i = 0; i < values.size(); i++) {
-                final ASN1Encodable value = values.get(i);
-                if (value instanceof InternalEncodable) {
-                    final byte[] nested = ((InternalEncodable) value).entry.toDER(context);
-                    content.write(nested, 0, nested.length);
-                }
-                else {
-                    final byte[] encoded = value.toASN1Primitive().getEncoded(ASN1Encoding.DER);
-                    content.write(encoded, 0, encoded.length);
-                }
+                final byte[] encoded = values.get(i).toASN1Primitive().getEncoded(ASN1Encoding.DER);
+                content.write(encoded, 0, encoded.length);
             }
 
             final ByteArrayOutputStream out = new ByteArrayOutputStream(content.size() + 4);
@@ -2498,29 +2543,10 @@ public class ASN1 {
             throw new UnsupportedOperationException();
         }
 
-        private static class InternalEncodable implements ASN1Encodable {
-
-            final Constructive entry;
-
-            InternalEncodable(Constructive entry) { this.entry = entry; }
-
-            @Override
-            public ASN1Primitive toASN1Primitive() {
-                throw new UnsupportedOperationException();
-            }
-
-        }
-
         private static boolean addEntry(final ThreadContext context, final ASN1EncodableVector vec, final IRubyObject entry) {
             try {
                 if ( entry instanceof Constructive ) {
-                    final Constructive constructive = (Constructive) entry;
-                    if ( constructive.isInfiniteLength() || constructive.rawConstructive() ) {
-                        vec.add( new InternalEncodable( (Constructive) entry) );
-                    }
-                    else {
-                        vec.add( constructive.toASN1(context) );
-                    }
+                    vec.add( ((Constructive) entry).toASN1(context) );
                 }
                 else if ( entry instanceof ASN1Data ) {
                     final ASN1Data data = ( (ASN1Data) entry );

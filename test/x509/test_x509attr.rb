@@ -32,6 +32,12 @@ class TestX509Attribute < TestCase
     assert_equal val.to_der, attr.value.to_der
   end
 
+  def test_new_with_universal_asn1_data_value
+    val = OpenSSL::ASN1::Set([OpenSSL::ASN1::ASN1Data.new('x', 12, :UNIVERSAL)])
+    attr = OpenSSL::X509::Attribute.new('2.5.4.3', val)
+    assert_equal ['300a060355040331030c0178'].pack('H*'), attr.to_der
+  end
+
   def test_new_with_non_set_value
     error = assert_raise(OpenSSL::X509::AttributeError) do
       OpenSSL::X509::Attribute.new("challengePassword", OpenSSL::ASN1::EndOfContent.new)
