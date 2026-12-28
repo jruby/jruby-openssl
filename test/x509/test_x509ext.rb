@@ -431,6 +431,17 @@ class TestX509Extension < TestCase
     assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, '127.0.0.1')
   end
 
+  # only a primitive context-specific [2] / [7] is a dNSName / iPAddress
+  def test_verify_certificate_identity_ignores_other_tagged_entries
+    [ OpenSSL::ASN1::ASN1Data.new([ OpenSSL::ASN1::IA5String('victim.test') ], 2, :CONTEXT_SPECIFIC), # constructed
+      OpenSSL::ASN1::ASN1Data.new('victim.test', 2, :APPLICATION),
+      OpenSSL::ASN1::ASN1Data.new('victim.test', 2, :PRIVATE) ].each do |entry|
+      assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert_with_san(entry), 'victim.test')
+    end
+    cert = cert_with_san(OpenSSL::ASN1::ASN1Data.new("\x7F\x00\x00\x01".b, 7, :APPLICATION))
+    assert_equal false, OpenSSL::SSL.verify_certificate_identity(cert, '127.0.0.1')
+  end
+
   def test_name_constraints_value
     ext = OpenSSL::X509::ExtensionFactory.new.
         create_extension('nameConstraints', 'permitted;DNS:example.com,permitted;DNS:bla.example.net', true)

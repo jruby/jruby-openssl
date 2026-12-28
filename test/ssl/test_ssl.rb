@@ -198,6 +198,39 @@ class TestSSL < TestCase
     end
   end
 
+  def test_verify_hostname_with_injected_san_text
+    @svr_cert = issue_cert(@svr, @svr_key, 4, [["keyUsage", "keyEncipherment,digitalSignature", true]], @ca_cert, @ca_key)
+    uri = OpenSSL::ASN1::ASN1Data.new('https://an.example/x, DNS:leaked.test', 6, :CONTEXT_SPECIFIC)
+    @svr_cert.add_extension OpenSSL::X509::Extension.new('subjectAltName', OpenSSL::ASN1::Sequence([uri]).to_der)
+    @svr_cert.sign(@ca_key, 'SHA256')
+
+    start_server0(PORT, OpenSSL::SSL::VERIFY_NONE, true) do |server, port|
+      connect = lambda do |name, verify_hostname, &block|
+        ctx = OpenSSL::SSL::SSLContext.new
+        ctx.verify_hostname = verify_hostname
+        ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+        ctx.cert_store = OpenSSL::X509::Store.new
+        ctx.cert_store.add_cert(@ca_cert)
+        sock = TCPSocket.new("127.0.0.1", port)
+        ssl = OpenSSL::SSL::SSLSocket.new(sock, ctx)
+        ssl.hostname = name
+        begin
+          ssl.connect
+          block.call(ssl)
+        ensure
+          ssl.close rescue nil
+          sock.close rescue nil
+        end
+      end
+
+      assert_raise(OpenSSL::SSL::SSLError) { connect.call('leaked.test', true) { } }
+      connect.call('localhost', true) { } # no dNSName SAN, subject CN still applies
+      connect.call('leaked.test', false) do |ssl| # net/http's explicit check
+        assert_raise(OpenSSL::SSL::SSLError) { ssl.post_connection_check('leaked.test') }
+      end
+    end
+  end
+
   # verify_hostname must NOT be enforced under VERIFY_NONE (MRI checks it only inside the
   # peer-verify callback, which never runs when verification is disabled)
   def test_verify_hostname_not_enforced_when_verify_none
