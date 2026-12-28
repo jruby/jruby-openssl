@@ -1134,7 +1134,7 @@ public class StoreContext {
                     }
                 } catch (NameConstraintValidatorException e) {
                     if (handleNameConstraintViolation(e, x, i, "checkNameConstraints subject alt name")) return 0;
-                } catch (IllegalArgumentException e) { // malformed SAN
+                } catch (IllegalArgumentException | IllegalStateException e) { // malformed SAN
                     LOG.debug("checkNameConstraints subject alt name", e);
                     if (verify_cb_cert(x, i, V_ERR_INVALID_EXTENSION) == 0) return 0;
                 }
@@ -1166,7 +1166,7 @@ public class StoreContext {
             for (final GeneralName gn : sans.getNames()) {
                 if (gn.getTagNo() == GeneralName.dNSName) return true;
             }
-        } catch (IllegalArgumentException e) { /* treat malformed SAN as no dNSName */ }
+        } catch (IllegalArgumentException | IllegalStateException e) { /* treat malformed SAN as no dNSName */ }
         return false;
     }
 

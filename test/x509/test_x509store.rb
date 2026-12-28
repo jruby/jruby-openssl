@@ -1157,6 +1157,25 @@ class TestX509Store < TestCase
     assert_equal false, store.verify(outside)
   end
 
+  # BER constructed [2] dNSName (not DER), MRI reassembles it while BC refuses to parse the SAN
+  def test_name_constraints_with_constructed_dns_san
+    now = Time.now
+    ca_key = OpenSSL::PKey::RSA.new(2048)
+    ca_cert = issue_cert(OpenSSL::X509::Name.parse("/CN=CA"), ca_key, 1,
+      [["basicConstraints","CA:TRUE",true],["keyUsage","cRLSign,keyCertSign",true],
+       ["nameConstraints","permitted;DNS:.example.com",true]],
+      nil, nil, not_before: now, not_after: now + 3600)
+
+    leaf = issue_cert(OpenSSL::X509::Name.parse("/CN=www.example.com"), ca_key, 10, [], ca_cert, ca_key)
+    san = OpenSSL::ASN1::Sequence([ OpenSSL::ASN1::ASN1Data.new([ OpenSSL::ASN1::IA5String('internal.corp') ], 2, :CONTEXT_SPECIFIC) ])
+    leaf.add_extension OpenSSL::X509::Extension.new('subjectAltName', san.to_der)
+    leaf.sign(ca_key, 'SHA256')
+
+    store = OpenSSL::X509::Store.new; store.add_cert(ca_cert)
+    assert_equal false, store.verify(leaf)
+    assert_equal OpenSSL::X509::V_ERR_INVALID_EXTENSION, store.error
+  end
+
   def test_verify_at_exact_not_before_is_valid
     key = Fixtures.pkey("rsa2048")
     now = Time.now
