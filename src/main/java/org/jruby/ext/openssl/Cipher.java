@@ -914,7 +914,8 @@ public class Cipher extends RubyObject {
         final Ruby runtime = context.runtime;
         Arity.checkArgumentCount(runtime, args, 0, 2);
 
-        if ( encryptMode ) auth_tag = null; // stale from a previous encryption
+        // NOTE: a generated tag also stops (AEAD) re-encryption under the same IV, only a new IV lifts that
+        if ( encryptMode && ( ! encrypt || args.length > 0 ) ) auth_tag = null;
         encryptMode = encrypt;
         cipherInited = false;
 
@@ -1068,6 +1069,7 @@ public class Cipher extends RubyObject {
             this.key = result.key;
             this.realIV = result.iv;
             this.orgIV = this.realIV;
+            if ( encryptMode ) auth_tag = null;
 
             doInitCipher(runtime);
 

@@ -650,6 +650,32 @@ class TestCipher < TestCase
     assert_raise(OpenSSL::Cipher::CipherError) { c.update("more") }
   end
 
+  # re-initializing without a new iv would reuse the last (key, nonce) pair
+  def test_gcm_encrypt_reinit_without_new_iv_raises
+    key = OpenSSL::Random.random_bytes(16)
+    c = OpenSSL::Cipher.new("AES-128-GCM").encrypt
+    c.key = key; c.iv = OpenSSL::Random.random_bytes(12)
+    c.update("hello"); c.final
+
+    c.encrypt
+    assert_raise(OpenSSL::Cipher::CipherError) { c.update("world") }
+    c.encrypt; c.key = key
+    assert_raise(OpenSSL::Cipher::CipherError) { c.update("world") }
+  end
+
+  def test_gcm_reusable_after_pkcs5_keyivgen
+    c = OpenSSL::Cipher.new("AES-128-GCM").encrypt
+    c.key = OpenSSL::Random.random_bytes(16); c.iv = OpenSSL::Random.random_bytes(12)
+    c.update("hello"); c.final
+
+    c.encrypt; c.pkcs5_keyivgen("secret", "saltsalt", 2048, "SHA256") # MD5 by default (not in FIPS)
+    ct = c.update("world") + c.final
+
+    fresh = OpenSSL::Cipher.new("AES-128-GCM").encrypt
+    fresh.pkcs5_keyivgen("secret", "saltsalt", 2048, "SHA256")
+    assert_equal [ fresh.update("world") + fresh.final, fresh.auth_tag ], [ ct, c.auth_tag ]
+  end
+
   def test_gcm_rejects_over_length_iv
     c = OpenSSL::Cipher.new("AES-128-GCM").encrypt
     c.key = "0123456789abcdef"
