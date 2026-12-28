@@ -1,3 +1,42 @@
+## 0.19.7
+
+Security fixes in TLS hostname and certificate verification, TLS reads and AEAD
+ciphers, plus argument conversions and ASN.1 encoding aligned with MRI.
+
+NOTE: this release addresses **GHSA-f27x-72f4-9h87**.
+
+- [fix] keep verify_result per connection + fail on session resume
+
+- [fix] validate `BN` MPI encoding/decoding
+- [fix] require new IV to encrypt again after AEAD final
+- [fix] no stale data from read after failed TLS record unwrap
+- [compat] encode `EndOfContent` in definite length values as MRI does
+- [fix] malformed CRL distribution point names as out of CRL scope
+- [compat] encode nested `:UNIVERSAL` and indefinite length `ASN1Data`
+- [fix] report malformed SAN as invalid extension in constraints check
+- [fix] match subjectAltName by GeneralName tag in verify
+- [fix] `PKey` passwd block only for encrypted keys
+- [fix] read `PKey` password prompt safely from `$stdin` without echo
+- [fix] do not leak `V_ERR_HOSTNAME_MISMATCH`
+- [fix] reject ciphers < 8-byte IV (when writing PEM)
+- [fix] raise `PKCS7Error` from `PKCS7#cipher=`
+- [fix] raise on unsupported cipher in `PKey::RSA`
+- [compat] align `PKey` encrypted export cipher/password handling
+- [compat] align `X509::ExtensionFactory` and basicConstraints with MRI
+- [fix] convert OCSP int args (avoid offset overflow)
+- [compat] convert RSA public exponent as MRI does
+- [compat] convert X509 Store and StoreContext args
+- [compat] reject ASN1 times outside OpenSSL year range
+- [compat] convert ASN1 values and DER input with to_str
+- [fix] convert `PKCS5.pbkdf2_hmac_sha1` args as MRI
+- [compat] convert `Random.seed` and `random_add` arguments
+- [compat] use `Integer` and `BN` as-is in `BN.new`
+- [compat] convert `Cipher` string arguments with `to_str`
+- [compat] convert `HMAC` key and data with `to_str`
+- [compat] convert `Digest#update` data with `to_str`
+- [fix] convert digest names with `to_str` (#411)
+- [fix] convert `Random.random_bytes` length with `to_int`
+
 ## 0.19.6
 
 Bouncy Castle upgrade, circular SSL certificate chain loop prevention, ASN.1 and 
