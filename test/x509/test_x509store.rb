@@ -386,7 +386,7 @@ class TestX509Store < TestCase
     assert_equal(false, ok)
     assert_equal(OpenSSL::X509::V_ERR_DIFFERENT_CRL_SCOPE, err)
 
-    # BER constructed URI [6] in the cert's CRLDP, MRI reassembles it while BC refuses to parse -> out of scope
+    # BER constructed URI [6] in the cert's CRLDP, MRI reassembles it (as does BC-FIPS) while BC refuses to parse -> out of scope
     uri = OpenSSL::ASN1::ASN1Data.new([OpenSSL::ASN1::IA5String("http://ca/crlA.pem")], 6, :CONTEXT_SPECIFIC)
     dp_name = OpenSSL::ASN1::ASN1Data.new([OpenSSL::ASN1::ASN1Data.new([uri], 0, :CONTEXT_SPECIFIC)], 0, :CONTEXT_SPECIFIC)
     ber_ee = issue_cert(ee.subject, ee_key, 100, [["keyUsage", "digitalSignature", true]],
@@ -395,7 +395,7 @@ class TestX509Store < TestCase
     ber_ee.sign(ca_key, OpenSSL::Digest::SHA256.new)
     ok, err = verify.call(idp_crl.call("http://ca/crlA.pem"), ber_ee)
     assert_equal(false, ok)
-    assert_equal(OpenSSL::X509::V_ERR_DIFFERENT_CRL_SCOPE, err)
+    assert_equal(fips? ? OpenSSL::X509::V_ERR_CERT_REVOKED : OpenSSL::X509::V_ERR_DIFFERENT_CRL_SCOPE, err)
   end
 
   def test_crl_entry_certificate_issuer_scope
@@ -1168,7 +1168,7 @@ class TestX509Store < TestCase
     assert_equal false, store.verify(outside)
   end
 
-  # BER constructed [2] dNSName (not DER), MRI reassembles it while BC refuses to parse the SAN
+  # BER constructed [2] dNSName (not DER), MRI reassembles it (as does BC-FIPS) while BC refuses to parse the SAN
   def test_name_constraints_with_constructed_dns_san
     now = Time.now
     ca_key = OpenSSL::PKey::RSA.new(2048)
@@ -1184,7 +1184,7 @@ class TestX509Store < TestCase
 
     store = OpenSSL::X509::Store.new; store.add_cert(ca_cert)
     assert_equal false, store.verify(leaf)
-    assert_equal OpenSSL::X509::V_ERR_INVALID_EXTENSION, store.error
+    assert_equal fips? ? OpenSSL::X509::V_ERR_PERMITTED_VIOLATION : OpenSSL::X509::V_ERR_INVALID_EXTENSION, store.error
   end
 
   def test_verify_at_exact_not_before_is_valid
