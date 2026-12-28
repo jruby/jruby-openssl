@@ -26,14 +26,14 @@
             <goals><goal>exec</goal></goals>
             <configuration>
               <executable>jruby</executable>
-              <workingDirectory>${basedir}/../..</workingDirectory>
+              <workingDirectory>${basedir}/../../..</workingDirectory>
               <environmentVariables>
                 <BC_VERSION>${project.version}</BC_VERSION>
               </environmentVariables>
               <arguments>
                 <argument>-J-Djruby.openssl.load.jars=false</argument>
                 <argument>-J-cp</argument>
-                <argument>${project.build.directory}/dependency/bcprov-jdk18on-${bc.version}.jar:${project.build.directory}/dependency/bcpkix-jdk18on-${bc.version}.jar:${project.build.directory}/dependency/bcutil-jdk18on-${bc.version}.jar:${project.build.directory}/dependency/bctls-jdk18on-${bc.version}.jar:${basedir}/../../lib/jopenssl.jar</argument>
+                <argument>${project.build.directory}/dependency/bcprov-jdk18on-${bc.version}.jar:${project.build.directory}/dependency/bcpkix-jdk18on-${bc.version}.jar:${project.build.directory}/dependency/bcutil-jdk18on-${bc.version}.jar:${project.build.directory}/dependency/bctls-jdk18on-${bc.version}.jar:${basedir}/../../../lib/jopenssl.jar</argument>
                 <argument>-Ilib</argument>
                 <argument>-Itest</argument>
                 <argument>-e</argument>
