@@ -314,7 +314,7 @@ public class SSLSocketTest extends OpenSSLHelper {
     @Test
     public void sysreadNonblockReturnsWaitWritableWhenPendingEncryptedBytesRemain() {
         final SSLSocket socket = newSSLSocket(runtime, partialWriteChannel(1));
-        final SSLEngine engine = socket.ossl_ssl_setup(currentContext(), false);
+        final SSLEngine engine = socket.ossl_ssl_setup(false);
         engine.setUseClientMode(true);
 
         socket.netWriteData = ByteBuffer.wrap(new byte[] { 1, 2 });
@@ -329,7 +329,7 @@ public class SSLSocketTest extends OpenSSLHelper {
     @Test
     public void sysreadNonblockRaisesWaitWritableWhenPendingEncryptedBytesRemain() {
         final SSLSocket socket = newSSLSocket(runtime, partialWriteChannel(1));
-        final SSLEngine engine = socket.ossl_ssl_setup(currentContext(), false);
+        final SSLEngine engine = socket.ossl_ssl_setup(false);
         engine.setUseClientMode(true);
 
         socket.netWriteData = ByteBuffer.wrap(new byte[] { 1, 2 });

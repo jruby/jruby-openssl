@@ -325,7 +325,8 @@ public class SSLContext extends RubyObject {
     private PKey t_key;
     private X509Cert t_cert;
 
-    private int verifyResult = X509Utils.V_OK; // C OpenSSL initializes to X509_V_OK
+    // NOTE: one trust manager serves all sockets of a context, it runs on the thread doing the socket's handshake
+    private final ThreadLocal<Integer> lastVerifyResult = new ThreadLocal<>();
 
     // 20480 (SSL_SESSION_CACHE_MAX_SIZE_DEFAULT) in OpenSSL
     private int sessionCacheSize = 0; // leaving this to provider/engine defaults
@@ -785,12 +786,14 @@ public class SSLContext extends RubyObject {
         return protocolForClient;
     }
 
-    int getLastVerifyResult() {
+    Integer takeLastVerifyResult() {
+        final Integer verifyResult = lastVerifyResult.get();
+        lastVerifyResult.remove();
         return verifyResult;
     }
 
     void setLastVerifyResult(int verifyResult) {
-        this.verifyResult = verifyResult;
+        lastVerifyResult.set(verifyResult);
     }
 
     private static CipherListCache cipherListCache = new CipherListCache(null, null, null, 0);
