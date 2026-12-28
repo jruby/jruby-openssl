@@ -1461,6 +1461,17 @@ dPMQD5JX6g5HKnHFg2mZtoXQrWmJSn7p8GJK8yNTopEErA==
     encode_test B(%w{ 30 05 24 03 04 01 61 }), OpenSSL::ASN1::Sequence([octets])
   end
 
+  # EOC only terminates an indefinite length value, otherwise it is plain content (as in MRI)
+  def test_end_of_content_in_definite_length_encoding
+    eoc = OpenSSL::ASN1::EndOfContent.new
+    int = OpenSSL::ASN1::Integer(1)
+    encode_test B(%w{ 30 05 02 01 01 00 00 }), OpenSSL::ASN1::Sequence([int, eoc])
+    encode_test B(%w{ 30 05 00 00 02 01 01 }), OpenSSL::ASN1::Sequence([eoc, int])
+    encode_test B(%w{ 31 05 02 01 01 00 00 }), OpenSSL::ASN1::Set([int, eoc])
+    encode_test B(%w{ a1 07 30 05 00 00 02 01 01 }), OpenSSL::ASN1::Sequence([eoc, int], 1, :EXPLICIT)
+    encode_test B(%w{ a0 05 00 00 02 01 01 }), OpenSSL::ASN1::ASN1Data.new([eoc, int], 0, :CONTEXT_SPECIFIC)
+  end
+
   def test_subclassing_asn1_data_and_bitstring
     sub_data_class = Class.new(OpenSSL::ASN1::ASN1Data)
     data_inst = sub_data_class.new("hello", 4, :UNIVERSAL)

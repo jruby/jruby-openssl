@@ -1749,7 +1749,6 @@ public class ASN1 {
             final RubyArray entries = (RubyArray) value;
             for (int i = 0; i < entries.size(); i++) {
                 IRubyObject entry = entries.eltInternal(i);
-                if (entry instanceof EndOfContent) continue; // handled as a terminator
                 if (entry instanceof ASN1Data && ((ASN1Data) entry).needsRawEncoding(context)) return true;
             }
             return false;
@@ -1777,9 +1776,7 @@ public class ASN1 {
 
                 for (final IRubyObject obj : arr.toJavaArray()) {
                     if (obj instanceof ASN1Data) {
-                        ASN1Encodable data = ((ASN1Data) obj).toASN1(context);
-                        if (data == null) break;
-                        vec.add(data);
+                        vec.add(((ASN1Data) obj).toASN1(context));
                     } else {
                         final RubyString string = convertToString(context.runtime, obj);
                         values.append(string.asJavaString());
@@ -1793,7 +1790,6 @@ public class ASN1 {
             } else if (value instanceof ASN1Data) {
                 return ASN1Shim.newDERTaggedObject(isExplicitTagging(), tagClass, tag, ((ASN1Data) value).toASN1(context));
             } else if (value instanceof RubyObject) {
-                if (isEOC(context)) return null;
                 final RubyString string = convertToString(context.runtime, value);
                 return ASN1Shim.newDERTaggedObject(isExplicitTagging(), tagClass, tag, new DERGeneralString(string.asJavaString()));
             } else {
@@ -1850,7 +1846,7 @@ public class ASN1 {
                 for ( int i = 0; i < arr.length; i++ ) {
                     final IRubyObject obj = arr[i];
 
-                    if (obj instanceof EndOfContent && (i != (arr.length - 1))) {
+                    if (isIndefiniteLength && obj instanceof EndOfContent && i != arr.length - 1) {
                         throw newASN1Error(context.runtime, "illegal EOC octets in value");
                     }
 
@@ -2518,12 +2514,7 @@ public class ASN1 {
         private ASN1EncodableVector toASN1EncodableVector(final ThreadContext context) {
             final ASN1EncodableVector vec = new ASN1EncodableVector();
             final RubyArray val = valueAsArray(context);
-            for ( int i = 0; i < val.size(); i++ ) {
-                if ( val.eltInternal(i) instanceof EndOfContent && i != val.size() - 1 ) {
-                    throw newASN1Error(context.runtime, "illegal EOC octets in value");
-                }
-                if ( addEntry(context, vec, val.eltInternal(i)) ) break;
-            }
+            for ( int i = 0; i < val.size(); i++ ) addEntry(context, vec, val.eltInternal(i));
             return vec;
         }
 
@@ -2543,20 +2534,17 @@ public class ASN1 {
             throw new UnsupportedOperationException();
         }
 
-        private static boolean addEntry(final ThreadContext context, final ASN1EncodableVector vec, final IRubyObject entry) {
+        private static void addEntry(final ThreadContext context, final ASN1EncodableVector vec, final IRubyObject entry) {
             try {
                 if ( entry instanceof Constructive ) {
                     vec.add( ((Constructive) entry).toASN1(context) );
                 }
                 else if ( entry instanceof ASN1Data ) {
-                    final ASN1Data data = ( (ASN1Data) entry );
-                    if ( data.isEOC(context) ) return true;
-                    vec.add( data.toASN1(context) );
+                    vec.add( ((ASN1Data) entry).toASN1(context) );
                 }
                 else {
                     vec.add( ( (ASN1Data) decodeImpl(context, entry) ).toASN1(context) );
                 }
-                return false;
             }
             catch (IOException e) { throw newIOError(context.runtime, e); }
         }
